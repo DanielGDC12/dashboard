@@ -1,0 +1,206 @@
+import { Suspense } from "react";
+import { notFound } from "next/navigation";
+import { getBairro, pico, topDias } from "@/lib/territorio/data";
+import { diaCurto, diaNome, fmt, formatCep, pct, plural } from "@/lib/territorio/status";
+import { DayFlags } from "@/components/territorio/day-flags";
+import { AreaTable, FiltroChips, FiltroProvider, type Linha } from "@/components/territorio/filtro";
+import { DownloadIcon } from "@/components/territorio/icons";
+import { LevelBar } from "@/components/territorio/level-bar";
+import { Mapa } from "@/components/territorio/mapa";
+import {
+  KpiGrid,
+  MapaBusca,
+  Num,
+  TerritorioMain,
+  TerritorioSkeleton,
+  buscaRuas,
+  chipOpcoes,
+  nivelBairro,
+  nivelBrasil,
+  nivelCidade,
+  nivelEstado,
+} from "@/components/territorio/shared";
+import {
+  EmBreveButton,
+  KpiCard,
+  KpiNote,
+  KpiNumber,
+  PageHead,
+  PropriaTag,
+  ProgressBar,
+  SectionCard,
+  StatusTag,
+} from "@/components/territorio/ui";
+
+type Params = PageProps<"/territorio/[uf]/[cidade]/[bairro]">["params"];
+
+/**
+ * Figma "03 · Território — Bairro Pinheiros" (2868:1398). Primeira versão a partir
+ * das regras do layout (ruas com regra própria, flags de dia); o frame ainda não
+ * pôde ser lido no Figma (limite do MCP).
+ */
+export default function TerritorioBairroPage({ params }: PageProps<"/territorio/[uf]/[cidade]/[bairro]">) {
+  return (
+    <TerritorioMain>
+      <Suspense fallback={<TerritorioSkeleton />}>
+        <Bairro params={params} />
+      </Suspense>
+    </TerritorioMain>
+  );
+}
+
+async function Bairro({ params }: { params: Params }) {
+  const { uf, cidade: cidadeSlug, bairro: slug } = await params;
+  const r = await getBairro(uf, cidadeSlug, slug);
+  if (!r) notFound();
+  const { t, estado, cidade, bairro } = r;
+
+  const fechado = bairro.status === "fechado";
+  const top = topDias(bairro.entregas, 2);
+  const p = pico(bairro.entregas);
+
+  const linhas: Linha[] = bairro.ruas.map((rua) => {
+    const status = rua.liberada ? "liberado" : "fechado";
+    return {
+      key: String(rua.id),
+      anchorId: `rua-${rua.id}`,
+      status,
+      propria: rua.propria,
+      celulas: [
+        <span key="n" className={`text-[15px] ${rua.liberada ? "text-grafite" : "text-desabilitado-texto"}`}>
+          {rua.logradouro}
+        </span>,
+        <span key="c" className="font-mono text-[12.5px] font-medium text-grafite">
+          {formatCep(rua.cep)}
+        </span>,
+        <StatusTag key="s" status={status} genero="f" />,
+        <DayFlags key="d" dias={rua.dias} propria={rua.propria} compact apagado={!rua.liberada} />,
+        <Num key="a" n={fmt(rua.assinantes)} muted={rua.assinantes === 0} />,
+        rua.propria ? <PropriaTag key="x" /> : <span key="x" />,
+      ],
+    };
+  });
+
+  return (
+    <FiltroProvider>
+      <LevelBar niveis={[nivelBrasil(t), nivelEstado(t, estado), nivelCidade(estado, cidade), nivelBairro(cidade, bairro)]} />
+
+      <PageHead
+        title={bairro.nome}
+        tag={<StatusTag status={bairro.status} />}
+        description={[
+          "Bairro",
+          bairro.zona?.nome,
+          `${cidade.nome} — ${cidade.uf}`,
+          plural(bairro.ruasTotal, "rua", "ruas"),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        action={<EmBreveButton variant="primario">Editar área</EmBreveButton>}
+      />
+
+      <section aria-labelledby="dias-bairro" className="flex flex-col gap-3 rounded-[10px] border border-borda bg-white p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="dias-bairro" className="text-[18px] font-semibold text-grafite">
+            Dias de entrega do bairro
+          </h2>
+          <span className="text-[13px] text-texto-secundario">
+            {bairro.diasOrigem === "BAIRRO"
+              ? "regra do bairro"
+              : bairro.diasOrigem === "CIDADE"
+                ? `herdado de ${cidade.nome}`
+                : "sem regra vigente"}
+          </span>
+        </div>
+        <DayFlags dias={bairro.dias} apagado={fechado} />
+        {bairro.ruasPropria > 0 && (
+          <p className="rounded-[10px] border-l-4 border-limao bg-limao-claro px-4 py-2.5 text-[14px] leading-[1.45] text-grafite">
+            Mudar os dias do bairro não altera ruas com regra própria (
+            {plural(bairro.ruasPropria, "rua", "ruas")} neste bairro).
+          </p>
+        )}
+      </section>
+
+      <KpiGrid>
+        <KpiCard label="Área liberada">
+          <KpiNumber>{bairro.pct}%</KpiNumber>
+          <ProgressBar value={bairro.pct} status={bairro.status} className="mt-2 h-1.5 w-full" />
+          <KpiNote>
+            {fmt(bairro.liberadas)} de {plural(bairro.ruasTotal, "rua liberada", "ruas liberadas")}
+          </KpiNote>
+        </KpiCard>
+        <KpiCard label="Assinantes">
+          <KpiNumber>{fmt(bairro.assinantes)}</KpiNumber>
+          <KpiNote>{pct(bairro.assinantes, cidade.assinantes)}% da cidade</KpiNote>
+        </KpiCard>
+        <KpiCard label="Entregas por dia">
+          {top.length ? (
+            <p className="text-[15px] leading-[25.5px] text-grafite">
+              {top.map((d, i) => (
+                <span key={d.dia}>
+                  {i > 0 && " · "}
+                  <strong className="font-bold">{diaCurto(d.dia)}</strong> {fmt(d.total)}
+                </span>
+              ))}
+            </p>
+          ) : (
+            <KpiNumber>0</KpiNumber>
+          )}
+          <KpiNote>{p ? `pico na ${diaNome(p.dia)} · ${fmt(bairro.entregas.total)} na semana` : "nenhuma entrega prevista"}</KpiNote>
+        </KpiCard>
+        <KpiCard label="Regra própria" tone="regra">
+          <KpiNumber>{fmt(bairro.ruasPropria)}</KpiNumber>
+          <KpiNote>{bairro.ruasPropria === 1 ? "rua com dias diferentes do bairro" : "ruas com dias diferentes do bairro"}</KpiNote>
+        </KpiCard>
+      </KpiGrid>
+
+      <FiltroChips
+        opcoes={chipOpcoes(
+          bairro.ruas.map((r) => (r.liberada ? "liberado" : "fechado")),
+          { todos: "Todas", liberado: "Liberadas", fechado: "Fechadas" },
+          { key: "propria", label: "Regra própria", count: bairro.ruasPropria },
+        )}
+      />
+
+      <div className="flex flex-col">
+        <Mapa
+          areas={bairro.ruas.map((r) => ({
+            chave: String(r.id),
+            nome: r.logradouro,
+            status: r.liberada ? "liberado" : "fechado",
+            pct: r.liberada ? 100 : 0,
+            href: `#rua-${r.id}`,
+            valor: r.liberada ? (r.propria ? "regra própria" : "liberada") : "fechada",
+          }))}
+          rotulosLegenda={{ liberado: "Liberada", parcial: "Parcial", fechado: "Fechada" }}
+        />
+        <MapaBusca itens={buscaRuas(bairro, cidade)} placeholder="Buscar rua ou CEP" dica="Clique numa rua para ver na lista" />
+      </div>
+
+      <SectionCard
+        id="ruas"
+        title="Ruas e CEPs"
+        subtitle="Ruas com regra própria mantêm os próprios dias"
+        action={
+          <EmBreveButton variant="escuro-outline">
+            <DownloadIcon />
+            Exportar assinantes desta visão
+          </EmBreveButton>
+        }
+      >
+        <AreaTable
+          colunas={[
+            { label: "Rua" },
+            { label: "CEP" },
+            { label: "Status" },
+            { label: "Dias" },
+            { label: "Assinantes", align: "right" },
+            { label: "Regra", srOnly: true },
+          ]}
+          linhas={linhas}
+          vazio="Nenhuma rua cadastrada neste bairro."
+        />
+      </SectionCard>
+    </FiltroProvider>
+  );
+}

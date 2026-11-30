@@ -13,7 +13,14 @@ export type AuthAuditEvent =
   | "mfa_login_locked"
   | "trusted_device_created"
   | "trusted_device_used"
-  | "logout";
+  | "logout"
+  // Tela de usuários (ações de administrador). `email` = usuário afetado;
+  // quem fez fica em metadata.by.
+  | "user_invited"
+  | "user_updated"
+  | "user_removed"
+  | "user_restored"
+  | "user_mfa_reset";
 
 /** Append-only. Never throws: an audit failure must not block login. */
 export async function audit(

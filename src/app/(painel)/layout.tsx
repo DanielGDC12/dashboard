@@ -4,7 +4,6 @@ import { Sidebar } from "@/components/painel/sidebar";
 export default function PainelLayout({ children }: LayoutProps<"/">) {
   return (
     <>
-      {/* TODO: passar `pending` quando existir a versão em rascunho (fluxo de publicações). */}
       <PainelHeader />
       <div className="mx-auto flex w-full max-w-[1366px] flex-1 flex-col lg:flex-row">
         <Sidebar />

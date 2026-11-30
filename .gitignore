@@ -42,3 +42,7 @@ next-env.d.ts
 
 # env example
 !.env.example
+
+# mapa base (PMTiles) gerado localmente
+.mapas/
+scripts/mapa/.bin/

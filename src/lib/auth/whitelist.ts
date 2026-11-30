@@ -8,6 +8,8 @@ export type AllowedUser = {
   email: string;
   fullName: string | null;
   role: UserRole;
+  /** Administrador: convida, edita, reseta autenticador e remove usuários. */
+  isAdmin: boolean;
 };
 
 export class WhitelistLookupError extends Error {
@@ -26,7 +28,7 @@ export async function findAllowedUser(email: string): Promise<AllowedUser | null
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("allowed_users")
-    .select("id, email, full_name, role")
+    .select("id, email, full_name, role, is_admin")
     .eq("email", normalizeEmail(email))
     .eq("active", true)
     .maybeSingle();
@@ -44,5 +46,6 @@ export async function findAllowedUser(email: string): Promise<AllowedUser | null
     email: data.email,
     fullName: data.full_name,
     role: data.role as UserRole,
+    isAdmin: data.is_admin === true,
   };
 }

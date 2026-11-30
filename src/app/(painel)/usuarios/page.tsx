@@ -1,0 +1,145 @@
+import { Suspense } from "react";
+import { requireUser } from "@/lib/auth/dal";
+import { listUsuarios } from "@/lib/usuarios/data";
+import { plural } from "@/lib/territorio/status";
+import { PageHead, SectionCard } from "@/components/territorio/ui";
+import { ConvidarUsuario, ReativarUsuario, UsuarioAcoes } from "@/components/usuarios/acoes";
+import { DataHora, MfaStatus, RoleTag, Tabela, UsuarioCell } from "@/components/usuarios/ui";
+
+/**
+ * Figma "10 · Usuários e auditoria" (2868:3445) — por enquanto só a parte de usuários.
+ * Todos os usuários veem a lista; convidar, editar, resetar autenticador e
+ * remover são só de administrador (checado de novo nas Server Actions).
+ */
+export default function UsuariosPage() {
+  return (
+    <main className="flex w-full flex-col gap-[22px] px-5 pb-12 pt-6 lg:px-8 lg:pt-8">
+      <Suspense fallback={<UsuariosSkeleton />}>
+        <Usuarios />
+      </Suspense>
+    </main>
+  );
+}
+
+async function Usuarios() {
+  const [me, usuarios] = await Promise.all([requireUser(), listUsuarios()]);
+  const ativos = usuarios.filter((u) => u.active);
+  const removidos = usuarios.filter((u) => !u.active);
+  const admins = ativos.filter((u) => u.isAdmin).length;
+  const pendentes = ativos.filter((u) => !u.hasTotp).length;
+  const podeGerenciar = me.isAdmin;
+
+  return (
+    <>
+      <PageHead
+        title="Usuários"
+        description={[
+          plural(ativos.length, "usuário com acesso", "usuários com acesso"),
+          plural(admins, "administrador", "administradores"),
+          pendentes > 0 ? plural(pendentes, "aguardando 1º acesso", "aguardando 1º acesso") : null,
+          "app autenticador obrigatório para todos",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        action={podeGerenciar ? <ConvidarUsuario /> : undefined}
+      />
+
+      {!podeGerenciar && (
+        <p className="rounded-[10px] border-l-4 border-borda-forte bg-fundo-bloco px-4 py-2.5 text-[13px] leading-[18.9px] text-texto-secundario">
+          Você pode consultar quem tem acesso. Convidar, editar e remover usuários é só para administradores.
+        </p>
+      )}
+
+      <SectionCard id="com-acesso" title="Com acesso" subtitle="Quem pode entrar no Painel de Entregas">
+        <Tabela
+          colunas={[
+            { label: "Usuário" },
+            { label: "Perfil" },
+            { label: "Autenticador" },
+            { label: "Último acesso" },
+            ...(podeGerenciar ? [{ label: "Ações", align: "right" as const, srOnly: true }] : []),
+          ]}
+          linhas={ativos.map((u) => {
+            const self = u.email === me.email;
+            return {
+              key: u.id,
+              celulas: [
+                <UsuarioCell key="u" fullName={u.fullName} email={u.email} isAdmin={u.isAdmin} self={self} />,
+                <RoleTag key="r" role={u.role} />,
+                <MfaStatus key="m" ok={u.hasTotp} />,
+                <DataHora key="d" iso={u.lastSignInAt} />,
+                ...(podeGerenciar
+                  ? [
+                      <UsuarioAcoes
+                        key="a"
+                        self={self}
+                        usuario={{
+                          id: u.id,
+                          email: u.email,
+                          fullName: u.fullName,
+                          role: u.role,
+                          isAdmin: u.isAdmin,
+                          hasTotp: u.hasTotp,
+                        }}
+                      />,
+                    ]
+                  : []),
+              ],
+            };
+          })}
+          vazio="Ninguém com acesso ainda."
+        />
+      </SectionCard>
+
+      {removidos.length > 0 && (
+        <SectionCard
+          id="removidos"
+          title="Removidos"
+          subtitle="Sem acesso ao painel. O histórico continua na auditoria."
+        >
+          <Tabela
+            colunas={[
+              { label: "Usuário" },
+              { label: "Perfil" },
+              { label: "Removido em" },
+              { label: "Por" },
+              ...(podeGerenciar ? [{ label: "Ações", align: "right" as const, srOnly: true }] : []),
+            ]}
+            linhas={removidos.map((u) => ({
+              key: u.id,
+              celulas: [
+                <UsuarioCell key="u" fullName={u.fullName} email={u.email} muted />,
+                <RoleTag key="r" role={u.role} />,
+                <DataHora key="d" iso={u.removedAt} vazio="—" />,
+                <span key="p" className="text-texto-secundario">
+                  {u.removedBy ?? "—"}
+                </span>,
+                ...(podeGerenciar
+                  ? [
+                      <ReativarUsuario
+                        key="a"
+                        usuario={{ id: u.id, email: u.email, fullName: u.fullName, role: u.role }}
+                      />,
+                    ]
+                  : []),
+              ],
+            }))}
+            vazio="Ninguém removido."
+          />
+        </SectionCard>
+      )}
+    </>
+  );
+}
+
+function UsuariosSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Carregando usuários" className="flex flex-col gap-[22px]">
+      <div className="border-b border-cinza pb-5">
+        <div className="h-10 w-48 animate-pulse rounded-[6px] bg-cinza" />
+        <div className="mt-3 h-5 w-96 max-w-full animate-pulse rounded-[6px] bg-cinza" />
+      </div>
+      <div className="h-[320px] animate-pulse rounded-[10px] bg-fundo-bloco" />
+    </div>
+  );
+}

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Logo } from "@/components/auth/logo";
 import { EnvBadge } from "@/components/auth/ui";
 import { requireUser } from "@/lib/auth/dal";
+import { getPendencias } from "@/lib/publicacoes/pendentes";
 import type { UserRole } from "@/lib/auth/whitelist";
 
 /**
@@ -23,6 +24,7 @@ export type PendingChanges = {
   reviewHref: string;
 };
 
+/** Sem `pending`, o contador vem do rascunho em edição no banco (streaming). */
 export function PainelHeader({ pending }: { pending?: PendingChanges | null }) {
   return (
     <header className="sticky top-0 z-40 h-[76px] w-full bg-white shadow-[0_2px_10px_rgba(0,0,0,0.07)]">
@@ -44,7 +46,13 @@ export function PainelHeader({ pending }: { pending?: PendingChanges | null }) {
         </span>
 
         <div className="ml-auto flex items-center gap-5">
-          {pending && pending.changes > 0 && <PendingChangesPill {...pending} />}
+          {pending === undefined ? (
+            <Suspense fallback={null}>
+              <PendingSlot />
+            </Suspense>
+          ) : (
+            pending && pending.changes > 0 && <PendingChangesPill {...pending} />
+          )}
           <Suspense fallback={<UserChipSkeleton />}>
             <UserChip />
           </Suspense>
@@ -64,9 +72,9 @@ export function PendingChangesPill({ changes, impactedSubscribers, reviewHref }:
   return (
     <div
       role="status"
-      className="flex h-11 items-center gap-3 rounded-full bg-limao pl-4 pr-[5px] text-[15px] leading-none text-grafite"
+      className="flex h-11 items-center gap-3 whitespace-nowrap rounded-full bg-limao pl-[5px] pr-[5px] text-[15px] leading-none text-grafite md:pl-4"
     >
-      <strong className="font-bold">{plural(changes, "alteração pendente", "alterações pendentes")}</strong>
+      <strong className="hidden font-bold md:inline">{plural(changes, "alteração pendente", "alterações pendentes")}</strong>
       <span className="hidden text-[#3F4A00] xl:inline">
         {plural(impactedSubscribers, "assinante impactado", "assinantes impactados")}
       </span>
@@ -74,10 +82,16 @@ export function PendingChangesPill({ changes, impactedSubscribers, reviewHref }:
         href={reviewHref}
         className="flex h-[34px] items-center rounded-full bg-grafite px-4 font-semibold text-white transition hover:bg-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-grafite"
       >
-        Revisar e publicar
+        <span className="md:hidden">Revisar · {numberBR.format(changes)}</span>
+        <span className="hidden md:inline">Revisar e publicar</span>
       </Link>
     </div>
   );
+}
+
+async function PendingSlot() {
+  const pending = await getPendencias();
+  return pending && pending.changes > 0 ? <PendingChangesPill {...pending} /> : null;
 }
 
 async function UserChip() {

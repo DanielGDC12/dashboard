@@ -1,0 +1,11 @@
+{
+  "type": "Feature",
+  "properties": { "nome": "Grande SP (com Campinas/Jundiaí) + Grande Rio (com Niterói)" },
+  "geometry": {
+    "type": "MultiPolygon",
+    "coordinates": [
+      [[[-47.3, -24.1], [-46.1, -24.1], [-46.1, -22.7], [-47.3, -22.7], [-47.3, -24.1]]],
+      [[[-43.8, -23.1], [-42.9, -23.1], [-42.9, -22.7], [-43.8, -22.7], [-43.8, -23.1]]]
+    ]
+  }
+}
