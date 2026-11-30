@@ -46,3 +46,8 @@ next-env.d.ts
 # mapa base (PMTiles) gerado localmente
 .mapas/
 scripts/mapa/.bin/
+public/maplibre/
+
+# dados brutos (CNEFE, planilhas de responsáveis)
+.dados/
+__pycache__/

@@ -6,6 +6,8 @@ dia_semana ISO: 1=seg … 7=dom.
 """
 import json
 import random
+import unicodedata
+from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
 random.seed(20261127)
@@ -124,13 +126,33 @@ POOL = ["Rua das Acácias", "Rua dos Ipês", "Rua Bahia", "Rua Pernambuco", "Rua
         "Rua Machado de Assis", "Rua Cecília Meireles", "Rua Tiradentes", "Rua Quinze de Novembro",
         "Rua Sete de Setembro", "Avenida das Américas", "Travessa do Sol", "Alameda dos Anjos", "Rua do Ouvidor"]
 
+# Ruas e CEPs reais (CNEFE 2022/IBGE) para os bairros de São Paulo e Guarulhos — gerados por
+# extrair_ruas_reais.py. Niterói continua com nomes do POOL e CEPs inventados (sem CNEFE do RJ).
+REAIS = json.loads((Path(__file__).parent / "ruas_reais.json").read_text(encoding="utf-8"))
+
+
+def _norm(t):
+    t = unicodedata.normalize("NFKD", t.upper())
+    return " ".join("".join(c for c in t if not unicodedata.combining(c)).split())
+
+
+def ruas_do_bairro(b):
+    """[(logradouro, cep)] do bairro. Mantém as chamadas ao random iguais às da versão antiga."""
+    if b["id"] == PINHEIROS:
+        idx = REAIS["São Paulo|Pinheiros|indice"]
+        return [(n, idx.get(_norm(n)) or f"{b['_pref']}{(j * 37 + 10) % 1000:03d}") for j, n in enumerate(RUAS_PINHEIROS)]
+    amostra = random.sample(POOL, random.randint(8, 13))
+    reais = REAIS.get(f"{cid_by_id[b['cidade_id']]['nome']}|{b['nome']}")
+    if reais:
+        return [(n, c) for n, c in reais[: len(amostra)]]
+    return [(n, f"{b['_pref']}{(j * 37 + 10) % 1000:03d}") for j, n in enumerate(amostra)]
+
+
 ruas = []
 rid = 0
 for b in bairros:
-    nomes = RUAS_PINHEIROS if b["id"] == PINHEIROS else random.sample(POOL, random.randint(8, 13))
-    for j, nome in enumerate(nomes):
+    for j, (nome, cep) in enumerate(ruas_do_bairro(b)):
         rid += 1
-        cep = f"{b['_pref']}{(j * 37 + 10) % 1000:03d}"
         st = "ATIVO" if b["status"] == "ATIVO" else "INATIVO"
         if b["status"] == "ATIVO" and b["id"] != PINHEIROS and random.random() < 0.07:
             st = "INATIVO"

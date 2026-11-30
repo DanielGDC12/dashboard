@@ -5,7 +5,9 @@ Baseado na proposta de DER da Iota.Hub (27/10/2026), **sem extensões**. Única 
 ## Arquivos
 - `supabase/migrations/20261127120000_der_painel_frete.sql`: 18 tabelas, enums, constraints, view `vw_regra_efetiva_rua` e RLS via `public.is_allowed_user()`.
 - `supabase/seeds/der_ficticio.sql`: dados fictícios (reexecutável: faz `truncate` das tabelas do DER e insere tudo de novo).
-- `supabase/seeds/gen_seed.py`: gerador do seed (determinístico). Para mudar volumes ou a história, edite e rode `python3 supabase/seeds/gen_seed.py` a partir da raiz do repo.
+- `supabase/seeds/gen_seed.py`: gerador do seed (determinístico). Ruas e CEPs de São Paulo e Guarulhos são **reais** (CNEFE 2022/IBGE), lidos de `ruas_reais.json`; Niterói continua com nomes e CEPs inventados. Para mudar volumes ou a história, edite e rode `python3 supabase/seeds/gen_seed.py` a partir da raiz do repo.
+- `supabase/seeds/extrair_ruas_reais.py`: gera `ruas_reais.json` a partir dos zips do CNEFE por município (`CSV/Municipio/35_SP/3550308_SAO_PAULO.zip` e `3518800_GUARULHOS.zip`): as ruas com mais endereços em cada bairro e o CEP mais comum de cada uma.
+- `supabase/seeds/tabelas_frete_vtex.sql`: CEPs de entrega da VTEX (gerado por `scripts/mapa/regioes-cep/tabelas_frete.py`; migration `20261130120000_tabelas_frete_vtex.sql`).
 
 ## Como aplicar
 ```bash

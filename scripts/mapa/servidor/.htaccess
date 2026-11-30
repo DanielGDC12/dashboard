@@ -1,0 +1,16 @@
+# Mapa base do Painel de Entregas (mantiqueira.pmtiles)
+# Colocar na MESMA pasta do .pmtiles no servidor Apache.
+# As regras valem somente para arquivos .pmtiles desta pasta (e subpastas).
+
+AddType application/vnd.pmtiles .pmtiles
+
+<FilesMatch "\.pmtiles$">
+  # Nao comprimir: o PMTiles e lido em pedacos (Range)
+  SetEnv no-gzip 1
+
+  # CORS: libera a leitura pelo painel (dados publicos do OpenStreetMap)
+  Header always set Access-Control-Allow-Origin "*"
+  Header always set Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+  Header always set Access-Control-Allow-Headers "Range, If-Match"
+  Header always set Access-Control-Expose-Headers "ETag, Content-Range, Content-Length, Accept-Ranges"
+</FilesMatch>

@@ -23,6 +23,11 @@ function useFiltro() {
   return ctx;
 }
 
+/** Filtro atual ("todos" fora de um FiltroProvider). */
+export function useFiltroAtual(): FiltroKey {
+  return use(FiltroContext)?.filtro ?? "todos";
+}
+
 export function matches(filtro: FiltroKey, status: AreaStatus, propria?: boolean) {
   if (filtro === "todos") return true;
   if (filtro === "propria") return !!propria;

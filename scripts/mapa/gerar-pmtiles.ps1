@@ -1,10 +1,14 @@
 ﻿<#
-  Gera o mapa base do Painel de Entregas (Grande SP + Grande Rio) em PMTiles,
-  recortando o build diário da Protomaps (dados OpenStreetMap).
+  Gera o mapa base do Painel de Entregas em PMTiles, recortando o build
+  diário da Protomaps (dados OpenStreetMap).
+
+  Regiões (arquivos scripts\mapa\regiao-<nome>.geojson):
+    grande-sp  Região Metropolitana de SP (padrão; z14 ~ 50 MB)
+    sp-rj      Grande SP + Campinas/Jundiaí + Grande Rio/Niterói (z15 ~ 206 MB)
 
   Uso (PowerShell, na raiz do repo):
     powershell -ExecutionPolicy Bypass -File scripts\mapa\gerar-pmtiles.ps1
-    powershell -ExecutionPolicy Bypass -File scripts\mapa\gerar-pmtiles.ps1 -MaxZoom 14
+    powershell -ExecutionPolicy Bypass -File scripts\mapa\gerar-pmtiles.ps1 -Regiao sp-rj -MaxZoom 15
     powershell -ExecutionPolicy Bypass -File scripts\mapa\gerar-pmtiles.ps1 -Data 20261126
 
   Saída: .mapas\mantiqueira.pmtiles (fora do public/ e fora do git).
@@ -13,8 +17,10 @@
 param(
   # Data do build (AAAAMMDD). Padrão: ontem. Builds antigos são apagados após alguns dias.
   [string]$Data = (Get-Date).AddDays(-1).ToString("yyyyMMdd"),
-  # Zoom máximo. 15 mostra ruas; acima disso o MapLibre amplia o próprio z15.
-  [int]$MaxZoom = 15
+  # Região: nome do arquivo scripts\mapa\regiao-<nome>.geojson
+  [string]$Regiao = "grande-sp",
+  # Zoom máximo. 14 já mostra as ruas; acima disso o MapLibre amplia o último zoom.
+  [int]$MaxZoom = 14
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -23,7 +29,8 @@ $raiz   = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $bin    = Join-Path $PSScriptRoot ".bin"
 $exe    = Join-Path $bin "pmtiles.exe"
 $saida  = Join-Path $raiz ".mapas"
-$regiao = Join-Path $PSScriptRoot "regiao.geojson"
+$arqRegiao = Join-Path $PSScriptRoot "regiao-$Regiao.geojson"
+if (-not (Test-Path $arqRegiao)) { throw "Região não encontrada: $arqRegiao" }
 New-Item -ItemType Directory -Force $bin, $saida | Out-Null
 
 # 1. CLI pmtiles (go-pmtiles), baixada uma vez da release oficial no GitHub
@@ -42,8 +49,8 @@ if (-not (Test-Path $exe)) {
 # 2. Recorte (baixa só os tiles da região, não o planeta)
 $origem  = "https://build.protomaps.com/$Data.pmtiles"
 $arquivo = Join-Path $saida "mantiqueira.pmtiles"
-Write-Host "Recortando $origem (maxzoom $MaxZoom)..."
-& $exe extract $origem $arquivo "--region=$regiao" "--maxzoom=$MaxZoom"
+Write-Host "Recortando $origem (região $Regiao, maxzoom $MaxZoom)..."
+& $exe extract $origem $arquivo "--region=$arqRegiao" "--maxzoom=$MaxZoom"
 if ($LASTEXITCODE -ne 0) { throw "Falhou o extract. Se o build $Data não existir mais, rode com -Data <outra data>." }
 
 # 3. Resumo
@@ -52,6 +59,6 @@ Write-Host ""
 Write-Host "OK: $arquivo ($mb MB)"
 if ($mb -gt 50) {
   Write-Host "Atenção: acima de 50 MB, que é o limite de upload do plano Free do Supabase." -ForegroundColor Yellow
-  Write-Host "Opções: rodar com -MaxZoom 14, usar plano Pro, ou hospedar no Cloudflare R2." -ForegroundColor Yellow
+  Write-Host "Opções: rodar com -MaxZoom menor, usar plano Pro, ou hospedar no Cloudflare R2." -ForegroundColor Yellow
 }
 & $exe show $arquivo | Select-Object -First 12

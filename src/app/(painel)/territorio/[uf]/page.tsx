@@ -6,6 +6,9 @@ import { AreaTable, FiltroChips, FiltroProvider, type Linha } from "@/components
 import { DownloadIcon } from "@/components/territorio/icons";
 import { LevelBar } from "@/components/territorio/level-bar";
 import { Mapa } from "@/components/territorio/mapa";
+import { MapaTerritorio } from "@/components/territorio/mapa-territorio";
+import { MapaFocoProvider } from "@/components/territorio/mapa-foco";
+import { visaoEstado } from "@/lib/mapa/visao";
 import {
   KpiGrid,
   MapaBusca,
@@ -54,6 +57,8 @@ async function Estado({ params }: { params: PageProps<"/territorio/[uf]">["param
   const fechadas = estado.cidades.length - comEntrega.length;
   const top = topDias(estado.entregas, 2);
   const p = pico(estado.entregas);
+  const visao = visaoEstado(estado);
+  const legenda = { liberado: "Liberada", parcial: "Parcial", fechado: "Fechada" };
   const cidades = [...estado.cidades].sort((a, b) => b.assinantes - a.assinantes || a.nome.localeCompare(b.nome));
 
   const linhas: Linha[] = cidades.map((c) => {
@@ -144,18 +149,24 @@ async function Estado({ params }: { params: PageProps<"/territorio/[uf]">["param
         )}
       />
 
-      <div className="flex flex-col">
-        <Mapa
-          mapa={`estado:${estado.sigla}`}
-          areas={estado.cidades.map((c) => ({ chave: c.slug, nome: c.nome, status: c.status, pct: c.pct, href: c.href }))}
-          rotulosLegenda={{ liberado: "Liberada", parcial: "Parcial", fechado: "Fechada" }}
-        />
-        <MapaBusca
-          itens={buscaEstado(estado)}
-          placeholder="Buscar cidade, bairro, rua ou CEP"
-          dica="Clique numa cidade para entrar nela"
-        />
-      </div>
+      <MapaFocoProvider>
+        <div className="flex flex-col">
+          {visao ? (
+            <MapaTerritorio {...visao} rotulosLegenda={legenda} pontoLegenda="Cidade" />
+          ) : (
+            <Mapa
+              mapa={`estado:${estado.sigla}`}
+              areas={estado.cidades.map((c) => ({ chave: c.slug, nome: c.nome, status: c.status, pct: c.pct, href: c.href }))}
+              rotulosLegenda={legenda}
+            />
+          )}
+          <MapaBusca
+            itens={buscaEstado(estado)}
+            placeholder="Buscar cidade, bairro, rua ou CEP"
+            dica="Clique numa cidade para entrar nela"
+          />
+        </div>
+      </MapaFocoProvider>
 
       <SectionCard
         id="cidades"

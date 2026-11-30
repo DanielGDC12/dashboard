@@ -7,6 +7,9 @@ import { AreaTable, FiltroChips, FiltroProvider, type Linha } from "@/components
 import { DownloadIcon } from "@/components/territorio/icons";
 import { LevelBar } from "@/components/territorio/level-bar";
 import { Mapa } from "@/components/territorio/mapa";
+import { MapaTerritorio } from "@/components/territorio/mapa-territorio";
+import { MapaFocoProvider } from "@/components/territorio/mapa-foco";
+import { visaoCidade } from "@/lib/mapa/visao";
 import {
   KpiGrid,
   MapaBusca,
@@ -59,6 +62,8 @@ async function Cidade({ params }: { params: Params }) {
   const fechados = cidade.bairros.length - abertos;
   const top = topDias(cidade.entregas, 2);
   const p = pico(cidade.entregas);
+  const visao = visaoCidade(cidade);
+  const legenda = { liberado: "Liberado", parcial: "Parcial", fechado: "Fechado" };
   const bairros = [...cidade.bairros].sort(
     (a, b) => (a.zona?.nome ?? "~").localeCompare(b.zona?.nome ?? "~") || a.nome.localeCompare(b.nome),
   );
@@ -151,13 +156,19 @@ async function Cidade({ params }: { params: Params }) {
         )}
       />
 
-      <div className="flex flex-col">
-        <Mapa
-          areas={cidade.bairros.map((b) => ({ chave: b.slug, nome: b.nome, status: b.status, pct: b.pct, href: b.href }))}
-          rotulosLegenda={{ liberado: "Liberado", parcial: "Parcial", fechado: "Fechado" }}
-        />
-        <MapaBusca itens={buscaCidade(cidade)} placeholder="Buscar bairro, rua ou CEP" dica="Clique num bairro para entrar nele" />
-      </div>
+      <MapaFocoProvider>
+        <div className="flex flex-col">
+          {visao ? (
+            <MapaTerritorio {...visao} rotulosLegenda={legenda} pontoLegenda="Bairro" />
+          ) : (
+            <Mapa
+              areas={cidade.bairros.map((b) => ({ chave: b.slug, nome: b.nome, status: b.status, pct: b.pct, href: b.href }))}
+              rotulosLegenda={legenda}
+            />
+          )}
+          <MapaBusca itens={buscaCidade(cidade)} placeholder="Buscar bairro, rua ou CEP" dica="Clique num bairro para entrar nele" />
+        </div>
+      </MapaFocoProvider>
 
       <SectionCard
         id="bairros"

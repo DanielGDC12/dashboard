@@ -1,0 +1,8 @@
+{
+  "type": "Feature",
+  "properties": { "nome": "Grande São Paulo (Região Metropolitana, aproximada por retângulo)" },
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [[[-47.25, -24.1], [-45.65, -24.1], [-45.65, -23.15], [-47.25, -23.15], [-47.25, -24.1]]]
+  }
+}

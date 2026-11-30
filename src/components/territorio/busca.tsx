@@ -1,9 +1,13 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { ConsultaCep } from "@/lib/mapa/ceps";
+import { consultarCepAction } from "@/app/(painel)/territorio/actions";
 import { searchKey } from "@/lib/territorio/status";
 import { SearchIcon } from "./icons";
+import { useMapaFoco } from "./mapa-foco";
+import { VtexTag } from "./vtex";
 
 export type BuscaItem = {
   /** nome exibido */
@@ -15,13 +19,18 @@ export type BuscaItem = {
   extra?: string;
 };
 
-/** Busca do mapa: input pílula #EEE, 46 px, lupa à direita. */
+/** Item da lista: área do Território (navega) ou consulta de CEP (foca o mapa). */
+type Resultado = (BuscaItem & { tipo: "area" }) | { tipo: "cep"; consulta: ConsultaCep };
+
+/** Busca do mapa: input pílula #EEE, 46 px, lupa à direita. CEP com 8 dígitos consulta a VTEX. */
 export function Busca({ itens, placeholder }: { itens: BuscaItem[]; placeholder: string }) {
   const router = useRouter();
   const listId = useId();
   const [q, setQ] = useState("");
   const [ativo, setAtivo] = useState(0);
   const [aberto, setAberto] = useState(false);
+  const mapaFoco = useMapaFoco();
+  const [consulta, setConsulta] = useState<{ cep: string; r: ConsultaCep | null } | null>(null);
 
   const indexados = useMemo(
     () => itens.map((i) => ({ ...i, key: searchKey(`${i.label} ${i.extra ?? ""}`) })),
@@ -30,16 +39,42 @@ export function Busca({ itens, placeholder }: { itens: BuscaItem[]; placeholder:
 
   const termo = searchKey(q.trim());
   const digitos = q.replace(/\D/g, "");
-  const resultados = termo
+  const ehCep = digitos.length === 8 && /^[\d\s.-]+$/.test(q.trim());
+
+  // CEP completo: pergunta ao servidor (VTEX + posição)
+  useEffect(() => {
+    if (!ehCep) return;
+    let vivo = true;
+    const t = setTimeout(() => {
+      consultarCepAction(digitos)
+        .then((r) => vivo && setConsulta({ cep: digitos, r }))
+        .catch(() => vivo && setConsulta({ cep: digitos, r: null }));
+    }, 200);
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+    };
+  }, [ehCep, digitos]);
+
+  const areas: Resultado[] = termo
     ? indexados
         .filter((i) => i.key.includes(termo) || (digitos.length >= 3 && i.key.includes(digitos)))
         .slice(0, 8)
+        .map((i) => ({ ...i, tipo: "area" as const }))
     : [];
+  const consultaAtual = ehCep && consulta?.cep === digitos ? consulta.r : null;
+  const resultados: Resultado[] = consultaAtual ? [{ tipo: "cep", consulta: consultaAtual }, ...areas] : areas;
+  const consultando = ehCep && consulta?.cep !== digitos;
 
-  function ir(href: string) {
-    setAberto(false);
-    setQ("");
-    router.push(href);
+  function escolher(r: Resultado) {
+    if (r.tipo === "area") {
+      setAberto(false);
+      setQ("");
+      router.push(r.href);
+    } else if (mapaFoco) {
+      setAberto(false);
+      mapaFoco.setFoco(r.consulta);
+    }
   }
 
   return (
@@ -74,7 +109,7 @@ export function Busca({ itens, placeholder }: { itens: BuscaItem[]; placeholder:
             setAtivo((a) => (a - 1 + resultados.length) % resultados.length);
           } else if (e.key === "Enter") {
             e.preventDefault();
-            ir(resultados[ativo].href);
+            escolher(resultados[ativo]);
           } else if (e.key === "Escape") {
             setAberto(false);
           }
@@ -89,26 +124,57 @@ export function Busca({ itens, placeholder }: { itens: BuscaItem[]; placeholder:
           role="listbox"
           className="absolute inset-x-0 top-[52px] z-30 max-h-80 overflow-auto rounded-[10px] border border-borda bg-white py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
         >
-          {resultados.length === 0 && <li className="px-4 py-3 text-[14px] text-texto-secundario">Nada encontrado.</li>}
-          {resultados.map((r, i) => (
-            <li
-              key={r.href + r.label}
-              id={`${listId}-${i}`}
-              role="option"
-              aria-selected={i === ativo}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                ir(r.href);
-              }}
-              onMouseEnter={() => setAtivo(i)}
-              className={`flex cursor-pointer items-baseline justify-between gap-4 px-4 py-2.5 ${i === ativo ? "bg-limao-claro" : ""}`}
-            >
-              <span className="truncate text-[15px] font-semibold text-grafite">{r.label}</span>
-              <span className="shrink-0 text-[13px] text-texto-secundario">{r.contexto}</span>
-            </li>
-          ))}
+          {consultando && <li className="px-4 py-3 text-[14px] text-texto-secundario">Consultando CEP…</li>}
+          {!consultando && resultados.length === 0 && (
+            <li className="px-4 py-3 text-[14px] text-texto-secundario">Nada encontrado.</li>
+          )}
+          {resultados.map((r, i) =>
+            r.tipo === "cep" ? (
+              <li
+                key={`cep-${r.consulta.cep}`}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === ativo}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  escolher(r);
+                }}
+                onMouseEnter={() => setAtivo(i)}
+                className={`flex items-center justify-between gap-4 border-b border-borda px-4 py-2.5 ${
+                  mapaFoco ? "cursor-pointer" : ""
+                } ${i === ativo ? "bg-limao-claro" : ""}`}
+              >
+                <span className="flex min-w-0 flex-col">
+                  <span className="font-mono text-[15px] font-semibold text-grafite">CEP {r.consulta.formatado}</span>
+                  <span className="truncate text-[13px] text-texto-secundario">
+                    {r.consulta.municipio ?? "Fora da Grande SP"}
+                    {r.consulta.vtex.tabelas.length > 0 && ` · tabela ${r.consulta.vtex.tabelas.join(", ")}`}
+                    {mapaFoco && r.consulta.limites && " · ver no mapa"}
+                  </span>
+                </span>
+                <VtexTag entrega={r.consulta.vtex.temEntrega} />
+              </li>
+            ) : (
+              <li
+                key={r.href + r.label}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === ativo}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  escolher(r);
+                }}
+                onMouseEnter={() => setAtivo(i)}
+                className={`flex cursor-pointer items-baseline justify-between gap-4 px-4 py-2.5 ${i === ativo ? "bg-limao-claro" : ""}`}
+              >
+                <span className="truncate text-[15px] font-semibold text-grafite">{r.label}</span>
+                <span className="shrink-0 text-[13px] text-texto-secundario">{r.contexto}</span>
+              </li>
+            ),
+          )}
         </ul>
       )}
     </div>
   );
 }
+

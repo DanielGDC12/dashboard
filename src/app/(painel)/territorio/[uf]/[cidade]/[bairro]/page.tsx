@@ -7,6 +7,11 @@ import { AreaTable, FiltroChips, FiltroProvider, type Linha } from "@/components
 import { DownloadIcon } from "@/components/territorio/icons";
 import { LevelBar } from "@/components/territorio/level-bar";
 import { Mapa } from "@/components/territorio/mapa";
+import { MapaTerritorio } from "@/components/territorio/mapa-territorio";
+import { MapaFocoProvider } from "@/components/territorio/mapa-foco";
+import { visaoBairro } from "@/lib/mapa/visao";
+import { temEntregaVtex } from "@/lib/mapa/ceps";
+import { VtexCelula } from "@/components/territorio/vtex";
 import {
   KpiGrid,
   MapaBusca,
@@ -58,6 +63,7 @@ async function Bairro({ params }: { params: Params }) {
   const fechado = bairro.status === "fechado";
   const top = topDias(bairro.entregas, 2);
   const p = pico(bairro.entregas);
+  const visao = visaoBairro(cidade, bairro);
 
   const linhas: Linha[] = bairro.ruas.map((rua) => {
     const status = rua.liberada ? "liberado" : "fechado";
@@ -74,6 +80,7 @@ async function Bairro({ params }: { params: Params }) {
           {formatCep(rua.cep)}
         </span>,
         <StatusTag key="s" status={status} genero="f" />,
+        <VtexCelula key="v" vtex={temEntregaVtex(rua.cep)} liberada={rua.liberada} />,
         <DayFlags key="d" dias={rua.dias} propria={rua.propria} compact apagado={!rua.liberada} />,
         <Num key="a" n={fmt(rua.assinantes)} muted={rua.assinantes === 0} />,
         rua.propria ? <PropriaTag key="x" /> : <span key="x" />,
@@ -162,20 +169,26 @@ async function Bairro({ params }: { params: Params }) {
         )}
       />
 
-      <div className="flex flex-col">
-        <Mapa
-          areas={bairro.ruas.map((r) => ({
-            chave: String(r.id),
-            nome: r.logradouro,
-            status: r.liberada ? "liberado" : "fechado",
-            pct: r.liberada ? 100 : 0,
-            href: `#rua-${r.id}`,
-            valor: r.liberada ? (r.propria ? "regra própria" : "liberada") : "fechada",
-          }))}
-          rotulosLegenda={{ liberado: "Liberada", parcial: "Parcial", fechado: "Fechada" }}
-        />
-        <MapaBusca itens={buscaRuas(bairro, cidade)} placeholder="Buscar rua ou CEP" dica="Clique numa rua para ver na lista" />
-      </div>
+      <MapaFocoProvider>
+        <div className="flex flex-col">
+          {visao ? (
+            <MapaTerritorio {...visao} rotulosLegenda={{ liberado: "Liberada", parcial: "Parcial", fechado: "Fechada" }} />
+          ) : (
+            <Mapa
+              areas={bairro.ruas.map((r) => ({
+                chave: String(r.id),
+                nome: r.logradouro,
+                status: r.liberada ? "liberado" : "fechado",
+                pct: r.liberada ? 100 : 0,
+                href: `#rua-${r.id}`,
+                valor: r.liberada ? (r.propria ? "regra própria" : "liberada") : "fechada",
+              }))}
+              rotulosLegenda={{ liberado: "Liberada", parcial: "Parcial", fechado: "Fechada" }}
+            />
+          )}
+          <MapaBusca itens={buscaRuas(bairro, cidade)} placeholder="Buscar rua ou CEP" dica="Clique numa rua para ver na lista" />
+        </div>
+      </MapaFocoProvider>
 
       <SectionCard
         id="ruas"
@@ -193,6 +206,7 @@ async function Bairro({ params }: { params: Params }) {
             { label: "Rua" },
             { label: "CEP" },
             { label: "Status" },
+            { label: "VTEX" },
             { label: "Dias" },
             { label: "Assinantes", align: "right" },
             { label: "Regra", srOnly: true },
