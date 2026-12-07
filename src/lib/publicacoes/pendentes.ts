@@ -41,7 +41,7 @@ export const getPendencias = cache(async (): Promise<PendingChanges | null> => {
     return {
       changes: itens.count ?? 0,
       impactedSubscribers: analise.data?.qtd_assinaturas ?? 0,
-      reviewHref: "/publicacoes",
+      reviewHref: "/publicacoes/revisao",
     };
   }
 
@@ -49,5 +49,5 @@ export const getPendencias = cache(async (): Promise<PendingChanges | null> => {
     .from("rascunho_alteracao")
     .select("id", { count: "exact", head: true })
     .is("publicacao_id", null);
-  return count ? { changes: count, impactedSubscribers: 0, reviewHref: "/publicacoes" } : null;
+  return count ? { changes: count, impactedSubscribers: 0, reviewHref: "/publicacoes/revisao" } : null;
 });

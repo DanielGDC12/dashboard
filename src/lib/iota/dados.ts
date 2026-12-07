@@ -1,0 +1,222 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { DIA_IOTA, type AcaoIota } from "./contrato";
+
+/* Leituras e conversões compartilhadas pelos montadores de payload. */
+
+export type Nivel = "CIDADE" | "BAIRRO" | "RUA";
+export type AcaoDer = "ATIVAR" | "INATIVAR" | "DIAS";
+
+export type PublicacaoRow = {
+  id: number;
+  autor_email: string;
+  publicacao_origem_id: number | null;
+  status: "REVISAO" | "ENVIADO" | "SUCESSO" | "ERRO";
+  tipo: "NORMAL" | "REPROCESSO" | "CORRECAO";
+  total_itens: number;
+};
+
+export type ItemRow = {
+  id: number;
+  entidade_tipo: Nivel;
+  entidade_id: number;
+  acao: AcaoDer;
+  valor_anterior: { dias?: number[]; status?: string } | null;
+  valor_novo: { dias?: number[]; status?: string } | null;
+};
+
+export type RuaRow = {
+  id: number;
+  bairro_id: number;
+  logradouro: string;
+  cep: string;
+  status: "ATIVO" | "INATIVO";
+  segue_regra_bairro: boolean;
+};
+
+export type BairroRow = { id: number; cidade_id: number; zona_id: number | null; nome: string; status: string };
+export type CidadeRow = { id: number; estado_id: number; nome: string; codigo_ibge: string; status: string };
+export type EstadoRow = { id: number; sigla: string };
+export type ZonaRow = { id: number; nome: string };
+
+export const ACAO_DER_PARA_IOTA: Record<AcaoDer, AcaoIota> = {
+  ATIVAR: "ATIVAR",
+  INATIVAR: "DESATIVAR",
+  DIAS: "DEFINIR_DIAS",
+};
+
+/** ISO 1..7 → "SEG".."DOM" */
+export function diaIota(d: number | null | undefined): string | null {
+  return d && d >= 1 && d <= 7 ? DIA_IOTA[d - 1] : null;
+}
+export function diasIota(dias: number[] | null | undefined): string[] {
+  return [...new Set(dias ?? [])].sort((a, b) => a - b).map((d) => diaIota(d)).filter((d): d is string => !!d);
+}
+
+/** Agrupa CEPs-8 consecutivos em faixas { inicio, fim }. */
+export function faixasDeCeps(ceps: string[]) {
+  const nums = [...new Set(ceps.filter((c) => /^\d{8}$/.test(c)).map(Number))].sort((a, b) => a - b);
+  const faixas: { inicio: string; fim: string }[] = [];
+  const fmt = (n: number) => String(n).padStart(8, "0");
+  for (const n of nums) {
+    const ultima = faixas.at(-1);
+    if (ultima && Number(ultima.fim) + 1 === n) ultima.fim = fmt(n);
+    else faixas.push({ inicio: fmt(n), fim: fmt(n) });
+  }
+  return faixas;
+}
+
+/** Hoje em America/Sao_Paulo, YYYY-MM-DD. */
+export function hojeSP() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+}
+
+/** Próxima data (>= a partir de) que cai no dia ISO informado. */
+export function proximaData(aPartirDe: string, diaIso: number | null | undefined): string | null {
+  if (!diaIso) return null;
+  const d = new Date(`${aPartirDe}T12:00:00Z`);
+  const atual = ((d.getUTCDay() + 6) % 7) + 1; // 1 = segunda
+  d.setUTCDate(d.getUTCDate() + ((diaIso - atual + 7) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+/** select paginado: o PostgREST corta em 1000 linhas por resposta. */
+export async function selectTodos<T>(
+  consulta: (de: number, ate: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>,
+  pagina = 1000,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let de = 0; ; de += pagina) {
+    const { data, error } = await consulta(de, de + pagina - 1);
+    if (error) throw new Error(error.message);
+    out.push(...((data ?? []) as T[]));
+    if (!data || data.length < pagina) return out;
+  }
+}
+
+/**
+ * Carrega a geografia (rua → bairro → zona → cidade → estado) tocada pelos itens
+ * de uma publicação e as regras de dias vigentes de bairros/cidades.
+ */
+export async function carregarGeografia(supabase: SupabaseClient, itens: ItemRow[], ruaIdsExtras: number[] = []) {
+  const ids = (n: Nivel) => [...new Set(itens.filter((i) => i.entidade_tipo === n).map((i) => i.entidade_id))];
+  const cidadeIdsItens = ids("CIDADE");
+  const bairroIdsItens = ids("BAIRRO");
+  const ruaIdsItens = [...new Set([...ids("RUA"), ...ruaIdsExtras])];
+
+  // Ruas avulsas → seus bairros
+  const ruasAvulsas = ruaIdsItens.length
+    ? await selectTodos<RuaRow>((de, ate) =>
+        supabase.from("rua").select("id, bairro_id, logradouro, cep, status, segue_regra_bairro").in("id", ruaIdsItens).order("id").range(de, ate),
+      )
+    : [];
+
+  // Bairros das cidades dos itens + bairros dos itens + bairros das ruas
+  const bairrosDasCidades = cidadeIdsItens.length
+    ? await selectTodos<BairroRow>((de, ate) =>
+        supabase.from("bairro").select("id, cidade_id, zona_id, nome, status").in("cidade_id", cidadeIdsItens).order("id").range(de, ate),
+      )
+    : [];
+  const bairroIds = [...new Set([...bairroIdsItens, ...ruasAvulsas.map((r) => r.bairro_id), ...bairrosDasCidades.map((b) => b.id)])];
+  const bairros = bairroIds.length
+    ? await selectTodos<BairroRow>((de, ate) =>
+        supabase.from("bairro").select("id, cidade_id, zona_id, nome, status").in("id", bairroIds).order("id").range(de, ate),
+      )
+    : [];
+
+  // Todas as ruas dos bairros envolvidos (cobertura de CEP e exceções)
+  const ruasDosBairros = bairroIds.length
+    ? await selectTodos<RuaRow>((de, ate) =>
+        supabase.from("rua").select("id, bairro_id, logradouro, cep, status, segue_regra_bairro").in("bairro_id", bairroIds).order("id").range(de, ate),
+      )
+    : [];
+
+  const cidadeIds = [...new Set([...cidadeIdsItens, ...bairros.map((b) => b.cidade_id)])];
+  const [cidadesRes, zonasRes, regrasRes] = await Promise.all([
+    cidadeIds.length ? supabase.from("cidade").select("id, estado_id, nome, codigo_ibge, status").in("id", cidadeIds) : null,
+    supabase.from("zona").select("id, nome").in("id", [...new Set(bairros.map((b) => b.zona_id).filter((z): z is number => !!z))]),
+    supabase
+      .from("regra_entrega")
+      .select("id, nivel, cidade_id, bairro_id, rua_id, regra_entrega_dia(dia_semana)")
+      .is("vigencia_fim", null)
+      .or(`cidade_id.in.(${cidadeIds.join(",") || 0}),bairro_id.in.(${bairroIds.join(",") || 0})`),
+  ]);
+  for (const r of [cidadesRes, zonasRes, regrasRes]) if (r?.error) throw new Error(r.error.message);
+
+  const cidades = (cidadesRes?.data ?? []) as CidadeRow[];
+  const estadosRes = await supabase.from("estado").select("id, sigla").in("id", [...new Set(cidades.map((c) => c.estado_id))]);
+  if (estadosRes.error) throw new Error(estadosRes.error.message);
+
+  const ruas = new Map<number, RuaRow>([...ruasDosBairros, ...ruasAvulsas].map((r) => [r.id, r]));
+  const diasRegra = { CIDADE: new Map<number, number[]>(), BAIRRO: new Map<number, number[]>() };
+  for (const r of (regrasRes.data ?? []) as {
+    nivel: Nivel;
+    cidade_id: number | null;
+    bairro_id: number | null;
+    regra_entrega_dia: { dia_semana: number }[];
+  }[]) {
+    const dias = r.regra_entrega_dia.map((d) => d.dia_semana).sort((a, b) => a - b);
+    if (r.nivel === "CIDADE" && r.cidade_id) diasRegra.CIDADE.set(r.cidade_id, dias);
+    if (r.nivel === "BAIRRO" && r.bairro_id) diasRegra.BAIRRO.set(r.bairro_id, dias);
+  }
+
+  return {
+    ruas,
+    bairros: new Map(bairros.map((b) => [b.id, b])),
+    cidades: new Map(cidades.map((c) => [c.id, c])),
+    estados: new Map(((estadosRes.data ?? []) as EstadoRow[]).map((e) => [e.id, e])),
+    zonas: new Map(((zonasRes.data ?? []) as ZonaRow[]).map((z) => [z.id, z])),
+    diasRegra,
+  };
+}
+export type Geografia = Awaited<ReturnType<typeof carregarGeografia>>;
+
+/** Dias vigentes (antes da publicação) de uma rua, pela precedência Rua > Bairro > Cidade. */
+export async function diasEfetivosRuas(supabase: SupabaseClient, ruaIds: number[]) {
+  const mapa = new Map<number, { dias: number[]; nivel: Nivel | null; ativa: boolean }>();
+  if (!ruaIds.length) return mapa;
+  const rows = await selectTodos<{ rua_id: number; dias: number[] | null; nivel_origem: Nivel | null; ativa_efetiva: boolean }>(
+    (de, ate) =>
+      supabase.from("vw_regra_efetiva_rua").select("rua_id, dias, nivel_origem, ativa_efetiva").in("rua_id", ruaIds).order("rua_id").range(de, ate),
+  );
+  for (const r of rows) mapa.set(r.rua_id, { dias: r.dias ?? [], nivel: r.nivel_origem, ativa: r.ativa_efetiva });
+  return mapa;
+}
+
+export async function carregarPublicacao(supabase: SupabaseClient, publicacaoId: number) {
+  const [pub, itens, analise] = await Promise.all([
+    supabase.from("publicacao").select("id, autor_email, publicacao_origem_id, status, tipo, total_itens").eq("id", publicacaoId).maybeSingle(),
+    supabase
+      .from("publicacao_item")
+      .select("id, entidade_tipo, entidade_id, acao, valor_anterior, valor_novo")
+      .eq("publicacao_id", publicacaoId)
+      .order("id"),
+    supabase
+      .from("analise_impacto")
+      .select("id, qtd_assinaturas, qtd_pulam_entrega, qtd_entrega_duplicada")
+      .eq("publicacao_id", publicacaoId)
+      .order("gerada_em", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  for (const r of [pub, itens, analise]) if (r.error) throw new Error(r.error.message);
+  if (!pub.data) throw new Error(`Publicação ${publicacaoId} não encontrada.`);
+  return {
+    publicacao: pub.data as PublicacaoRow,
+    itens: (itens.data ?? []) as ItemRow[],
+    analise: analise.data as { id: number; qtd_assinaturas: number; qtd_pulam_entrega: number; qtd_entrega_duplicada: number } | null,
+  };
+}
+
+/** Item da publicação que decide a regra da rua (Rua > Bairro > Cidade). */
+export function origemDaRegra(itens: ItemRow[], rua: RuaRow | undefined, cidadeId: number | undefined) {
+  if (!rua) return null;
+  return (
+    itens.find((i) => i.entidade_tipo === "RUA" && i.entidade_id === rua.id) ??
+    itens.find(
+      (i) => i.entidade_tipo === "BAIRRO" && i.entidade_id === rua.bairro_id && (i.acao !== "DIAS" || rua.segue_regra_bairro),
+    ) ??
+    itens.find((i) => i.entidade_tipo === "CIDADE" && i.entidade_id === cidadeId) ??
+    null
+  );
+}

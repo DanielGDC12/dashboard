@@ -20,7 +20,12 @@ export type AuthAuditEvent =
   | "user_updated"
   | "user_removed"
   | "user_restored"
-  | "user_mfa_reset";
+  | "user_mfa_reset"
+  // Publicações enviadas ao Iota.Hub
+  | "publicacao_enviada"
+  | "publicacao_falhou"
+  | "publicacao_correcao_criada"
+  | "publicacao_descartada";
 
 /** Append-only. Never throws: an audit failure must not block login. */
 export async function audit(

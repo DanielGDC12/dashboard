@@ -1,0 +1,138 @@
+{
+  "schema_version": "1.0",
+  "tipo_evento": "ATUALIZACAO_ASSINATURAS",
+  "lote": {
+    "lote_id": "mtq-assin-44-a5-p1",
+    "chave_idempotencia": "mtq-assin-44-a5-p1-t1",
+    "publicacao_id": "44",
+    "analise_impacto_id": "5",
+    "ambiente": "HLG",
+    "modo": "SIMULACAO",
+    "pagina": 1,
+    "total_paginas": 2,
+    "total_no_lote": 2,
+    "total_na_publicacao": 3,
+    "callback_url": null
+  },
+  "assinaturas": [
+    {
+      "seq": 1,
+      "assinatura_id": "1",
+      "vtex_subscription_id": "SUB-F635E8759A",
+      "cliente": {
+        "id": "c-0001",
+        "email": "cliente1@example.com"
+      },
+      "endereco": {
+        "cep": "24230100",
+        "rua": "Rua Gavião Peixoto",
+        "numero": "120",
+        "bairro": "Icaraí",
+        "cidade": "Niterói",
+        "cidade_ibge": "3303302",
+        "uf": "RJ"
+      },
+      "origem_regra": {
+        "item_id": "19",
+        "acao": "DEFINIR_DIAS",
+        "nivel_resolvido": "BAIRRO",
+        "alvo_id": 22
+      },
+      "tipo_mudanca": "MUDA_DIA",
+      "antes": {
+        "dias_entrega": [
+          "QUA",
+          "SAB"
+        ],
+        "dia_assinatura": "SAB",
+        "proxima_entrega": "2026-12-05"
+      },
+      "depois": {
+        "dias_entrega": [
+          "TER",
+          "SEX"
+        ],
+        "dia_assinatura": "SEX",
+        "proxima_entrega": "2026-12-11"
+      },
+      "aviso": {
+        "status": "AVISADO",
+        "canal": "EMAIL",
+        "enviado_em": null,
+        "prazo_minimo_dias": 7
+      },
+      "aceite": {
+        "status": "PENDENTE",
+        "aceito_em": null
+      },
+      "acao_vtex": {
+        "operacao": "ATUALIZAR_DIA_COMPRA",
+        "campos": {
+          "purchaseDay": "Friday",
+          "nextPurchaseDate": "2026-12-11"
+        }
+      }
+    },
+    {
+      "seq": 2,
+      "assinatura_id": "2",
+      "vtex_subscription_id": "SUB-FAB8FFD001",
+      "cliente": {
+        "id": "c-0002",
+        "email": "cliente2@example.com"
+      },
+      "endereco": {
+        "cep": "05422000",
+        "rua": "Rua dos Pinheiros",
+        "numero": "45",
+        "bairro": "Pinheiros",
+        "cidade": "São Paulo",
+        "cidade_ibge": "3550308",
+        "uf": "SP"
+      },
+      "origem_regra": {
+        "item_id": "21",
+        "acao": "DEFINIR_DIAS",
+        "nivel_resolvido": "BAIRRO",
+        "alvo_id": 1
+      },
+      "tipo_mudanca": "PULA",
+      "antes": {
+        "dias_entrega": [
+          "TER",
+          "QUA",
+          "QUI",
+          "SAB"
+        ],
+        "dia_assinatura": "QUA",
+        "proxima_entrega": "2026-12-09"
+      },
+      "depois": {
+        "dias_entrega": [
+          "TER",
+          "QUI",
+          "SAB"
+        ],
+        "dia_assinatura": null,
+        "proxima_entrega": null
+      },
+      "aviso": {
+        "status": "ACEITO",
+        "canal": "EMAIL",
+        "enviado_em": null,
+        "prazo_minimo_dias": 7
+      },
+      "aceite": {
+        "status": "ACEITO",
+        "aceito_em": null
+      },
+      "acao_vtex": {
+        "operacao": "PULAR_CICLO",
+        "campos": {
+          "purchaseDay": null,
+          "nextPurchaseDate": null
+        }
+      }
+    }
+  ]
+}
