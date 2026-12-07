@@ -118,7 +118,7 @@ function descreverItens(geo: Geografia, itens: ItemRowStatus[], diasRua: Map<num
       ceps: ruas.map((r) => r.cep),
       antes: { ativa: ativaAntes, dias: item.valor_anterior?.dias ?? dias },
       depois: { ativa: ativaDepois, dias: item.valor_novo?.dias ?? dias },
-      propria: item.entidade_tipo === "RUA" && item.acao === "DIAS",
+      propria: item.entidade_tipo === "RUA" && item.acao === "DIAS" && item.valor_novo?.segue_regra_bairro !== true,
       statusItem: item.status_item ?? "PENDENTE",
       impacto: { PULA: 0, DUPLICA: 0, MUDA_DIA: 0 },
     };

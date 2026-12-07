@@ -25,7 +25,10 @@ export type AuthAuditEvent =
   | "publicacao_enviada"
   | "publicacao_falhou"
   | "publicacao_correcao_criada"
-  | "publicacao_descartada";
+  | "publicacao_descartada"
+  // Rascunho de território (04 · Edição de área)
+  | "rascunho_editado"
+  | "rascunho_item_desfeito";
 
 /** Append-only. Never throws: an audit failure must not block login. */
 export async function audit(

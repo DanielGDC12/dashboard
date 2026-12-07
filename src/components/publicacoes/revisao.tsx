@@ -4,6 +4,7 @@ import type { AssinaturaView, FiltroAssinatura, ItemView, Revisao } from "@/lib/
 import { DownloadIcon } from "@/components/territorio/icons";
 import { EmBreveButton } from "@/components/territorio/ui";
 import { AlertaIcon, PessoasIcon } from "./icons";
+import { DesfazerItem } from "./desfazer";
 import { Card, ChipLink, FREQUENCIA, Mudanca, Tag, ddMM, dataCurta, listaDias } from "./ui";
 
 /* Blocos da tela 05 · Revisão e publicação (Server Components). */
@@ -67,12 +68,7 @@ export function AlteracoesPendentes({ itens }: { itens: ItemView[] }) {
             </div>
             <div className="flex flex-col items-end gap-[9px]">
               <ImpactoTag impacto={item.impacto} />
-              <span
-                title="Em breve: depende do recálculo da análise de impacto"
-                className="cursor-not-allowed text-[14px] leading-[20.3px] text-desabilitado-texto underline"
-              >
-                Desfazer
-              </span>
+              <DesfazerItem itemId={item.id} nome={item.nome} />
             </div>
           </li>
         ))}

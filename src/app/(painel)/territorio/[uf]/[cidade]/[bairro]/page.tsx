@@ -12,6 +12,10 @@ import { MapaFocoProvider } from "@/components/territorio/mapa-foco";
 import { visaoBairro } from "@/lib/mapa/visao";
 import { temEntregaVtex } from "@/lib/mapa/ceps";
 import { VtexCelula } from "@/components/territorio/vtex";
+import { EditarArea } from "@/components/territorio/editar-area";
+import { createClient } from "@/lib/supabase/server";
+import { estadoEdicaoBairro } from "@/lib/rascunho/data";
+import type { BairroNode, CidadeNode } from "@/lib/territorio/data";
 import {
   KpiGrid,
   MapaBusca,
@@ -31,6 +35,7 @@ import {
   KpiNote,
   KpiNumber,
   PageHead,
+  PillLink,
   PropriaTag,
   ProgressBar,
   SectionCard,
@@ -38,24 +43,26 @@ import {
 } from "@/components/territorio/ui";
 
 type Params = PageProps<"/territorio/[uf]/[cidade]/[bairro]">["params"];
+type SearchParams = PageProps<"/territorio/[uf]/[cidade]/[bairro]">["searchParams"];
 
 /**
  * Figma "03 · Território — Bairro Pinheiros" (2868:1398). Primeira versão a partir
  * das regras do layout (ruas com regra própria, flags de dia); o frame ainda não
  * pôde ser lido no Figma (limite do MCP).
  */
-export default function TerritorioBairroPage({ params }: PageProps<"/territorio/[uf]/[cidade]/[bairro]">) {
+export default function TerritorioBairroPage({ params, searchParams }: PageProps<"/territorio/[uf]/[cidade]/[bairro]">) {
   return (
     <TerritorioMain>
       <Suspense fallback={<TerritorioSkeleton />}>
-        <Bairro params={params} />
+        <Bairro params={params} searchParams={searchParams} />
       </Suspense>
     </TerritorioMain>
   );
 }
 
-async function Bairro({ params }: { params: Params }) {
-  const { uf, cidade: cidadeSlug, bairro: slug } = await params;
+async function Bairro({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
+  const [{ uf, cidade: cidadeSlug, bairro: slug }, sp] = await Promise.all([params, searchParams]);
+  const editando = sp.editar !== undefined;
   const r = await getBairro(uf, cidadeSlug, slug);
   if (!r) notFound();
   const { t, estado, cidade, bairro } = r;
@@ -103,8 +110,18 @@ async function Bairro({ params }: { params: Params }) {
         ]
           .filter(Boolean)
           .join(" · ")}
-        action={<EmBreveButton variant="primario">Editar área</EmBreveButton>}
+        action={
+          <PillLink href={`${bairro.href}?editar=1`} variant="primario">
+            Editar área
+          </PillLink>
+        }
       />
+
+      {editando && (
+        <Suspense fallback={null}>
+          <EdicaoBairro cidade={cidade} bairro={bairro} />
+        </Suspense>
+      )}
 
       <section aria-labelledby="dias-bairro" className="flex flex-col gap-3 rounded-[10px] border border-borda bg-white p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -216,5 +233,33 @@ async function Bairro({ params }: { params: Params }) {
         />
       </SectionCard>
     </FiltroProvider>
+  );
+}
+
+/** Figma "04 · Edição de área": gaveta com o estado do rascunho (publicado + pendente). */
+async function EdicaoBairro({ cidade, bairro }: { cidade: CidadeNode; bairro: BairroNode }) {
+  const supabase = await createClient();
+  const e = await estadoEdicaoBairro(supabase, cidade.id, bairro.id);
+  if (!e) return null;
+  return (
+    <EditarArea
+      fecharHref={bairro.href}
+      cidadeAtiva={e.cidadeAtiva}
+      cidadeNome={cidade.nome}
+      diasCidade={e.diasCidade}
+      bairro={{
+        id: bairro.id,
+        nome: bairro.nome,
+        assinantes: bairro.assinantes,
+        publicado: e.bairro.publicado,
+        rascunho: e.bairro.rascunho,
+      }}
+      ruas={bairro.ruas
+        .filter((r) => e.ruas.has(r.id))
+        .map((r) => {
+          const x = e.ruas.get(r.id)!;
+          return { id: r.id, logradouro: r.logradouro, cep: r.cep, assinantes: r.assinantes, publicado: x.publicado, rascunho: x.rascunho };
+        })}
+    />
   );
 }

@@ -21,8 +21,8 @@ export type ItemRow = {
   entidade_tipo: Nivel;
   entidade_id: number;
   acao: AcaoDer;
-  valor_anterior: { dias?: number[]; status?: string } | null;
-  valor_novo: { dias?: number[]; status?: string } | null;
+  valor_anterior: { dias?: number[]; status?: string; segue_regra_bairro?: boolean } | null;
+  valor_novo: { dias?: number[]; status?: string; segue_regra_bairro?: boolean } | null;
 };
 
 export type RuaRow = {

@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth/dal";
 import { audit } from "@/lib/auth/audit";
 import { createClient } from "@/lib/supabase/server";
 import { enviarPublicacao, previsualizarEnvio, type EnvioResumo } from "@/lib/iota/publicar";
+import { desfazerItem } from "@/lib/rascunho/data";
 
 type Falha = { ok: false; erro: string };
 
@@ -159,4 +160,25 @@ export async function previsualizarAction(publicacaoId: number) {
     usuario: { id: user.id, email: user.email },
     observacao: "(pré-visualização)",
   });
+}
+
+/** 05 · "Desfazer" um item do rascunho: a área volta ao publicado naquele aspecto (status ou dias). */
+export async function desfazerItemAction(itemId: number): Promise<{ ok: true; rascunhoVazio: boolean } | Falha> {
+  const user = await requireUser();
+  const id = Number(itemId);
+  if (!Number.isInteger(id) || id <= 0) return { ok: false, erro: "Item inválido." };
+  try {
+    const supabase = await createClient();
+    const r = await desfazerItem(supabase, user.email, id);
+    await audit("rascunho_item_desfeito", {
+      email: user.email,
+      userId: user.authId,
+      metadata: { publicacaoId: r.publicacaoId, itemId: id, itensRestantes: r.itens, impacto: r.impacto },
+    });
+    revalidar(r.publicacaoId ?? undefined);
+    return { ok: true, rascunhoVazio: !r.publicacaoId };
+  } catch (err) {
+    console.error("[desfazer]", err);
+    return { ok: false, erro: (err as Error).message };
+  }
 }
