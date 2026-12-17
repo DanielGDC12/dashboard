@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Situacao } from "@/lib/assinaturas/area";
 import type { Regiao } from "@/lib/assinaturas/consulta";
-import type { Frequencia } from "@/lib/assinaturas/projecao";
+import { FREQUENCIA_LABEL, type Frequencia } from "@/lib/assinaturas/projecao";
 import { diaCurto } from "@/lib/territorio/status";
 import { Tag } from "@/components/publicacoes/ui";
 
@@ -26,8 +26,7 @@ export function SituacaoTag({ situacao }: { situacao: Situacao }) {
   );
 }
 
-const FREQ: Record<Frequencia, string> = { SEMANAL: "Semanal", QUINZENAL: "Quinzenal", MENSAL: "Mensal", OUTRA: "Outro plano" };
-export const frequenciaLabel = (f: Frequencia) => FREQ[f];
+export const frequenciaLabel = (f: Frequencia) => FREQUENCIA_LABEL[f];
 
 export function DiaEntrega({ dia }: { dia: number | null }) {
   return dia ? <span className="font-semibold text-grafite">{diaCurto(dia)}</span> : <span className="text-texto-secundario">—</span>;

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { diaCurto } from "@/lib/territorio/status";
+import { FREQUENCIA_LABEL } from "@/lib/assinaturas/projecao";
 import type { StatusPub } from "@/lib/publicacoes/data";
 import { VoltarIcon } from "./icons";
 
@@ -200,4 +201,4 @@ export function ddMM(ymd: string | null) {
   return ymd ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}` : "—";
 }
 
-export const FREQUENCIA: Record<string, string> = { SEMANAL: "Semanal", QUINZENAL: "Quinzenal", MENSAL: "Mensal", OUTRA: "Outro plano" };
+export const FREQUENCIA: Record<string, string> = FREQUENCIA_LABEL;

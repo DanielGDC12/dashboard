@@ -68,7 +68,22 @@ export const CAMPOS_GRAVADOS = [
 ] as const;
 
 export type StatusAssinatura = "ATIVA" | "PAUSADA" | "CANCELADA" | "EXPIRADA" | "INCOMPLETA";
-export type Frequencia = "SEMANAL" | "QUINZENAL" | "MENSAL" | "OUTRA";
+/**
+ * Frequências aceitas na loja. Na VTEX são "7 day" … "35 day", que a API v3
+ * devolve como { periodicity: "DAILY", interval: N }. Qualquer outra vira OUTRA.
+ */
+export const FREQUENCIAS_DIAS = [7, 14, 21, 28, 35] as const;
+export type FrequenciaDias = (typeof FREQUENCIAS_DIAS)[number];
+export type Frequencia = `${FrequenciaDias}_DIAS` | "OUTRA";
+
+export const FREQUENCIA_LABEL: Record<Frequencia, string> = {
+  "7_DIAS": "A cada 7 dias",
+  "14_DIAS": "A cada 14 dias",
+  "21_DIAS": "A cada 21 dias",
+  "28_DIAS": "A cada 28 dias",
+  "35_DIAS": "A cada 35 dias",
+  OUTRA: "Outra frequência",
+};
 
 export type AssinaturaLocal = {
   vtex_subscription_id: string;
@@ -94,13 +109,19 @@ const STATUS: Record<(typeof STATUS_VTEX)[number], StatusAssinatura> = {
   MISSING: "INCOMPLETA",
 };
 
-/** Rótulo do plano a partir de periodicidade + intervalo. */
-export function rotuloFrequencia(periodicidade: Periodicidade | null | undefined, intervalo: number | null | undefined): Frequencia {
+/** Período do plano em dias (DAILY N = N; WEEKLY N = 7N). Mensal/anual: null. */
+export function diasDoPlano(periodicidade: Periodicidade | null | undefined, intervalo: number | null | undefined): number | null {
   const n = intervalo ?? 1;
-  if (periodicidade === "WEEKLY") return n === 1 ? "SEMANAL" : n === 2 ? "QUINZENAL" : "OUTRA";
-  if (periodicidade === "DAILY") return n === 7 ? "SEMANAL" : n === 14 ? "QUINZENAL" : "OUTRA";
-  if (periodicidade === "MONTHLY") return n === 1 ? "MENSAL" : "OUTRA";
-  return "OUTRA";
+  if (periodicidade === "DAILY") return n;
+  if (periodicidade === "WEEKLY") return 7 * n;
+  return null;
+}
+
+/** Rótulo do plano: uma das FREQUENCIAS_DIAS ou OUTRA. */
+export function rotuloFrequencia(periodicidade: Periodicidade | null | undefined, intervalo: number | null | undefined): Frequencia {
+  const dias = diasDoPlano(periodicidade, intervalo);
+  const ok = FREQUENCIAS_DIAS.find((d) => d === dias);
+  return ok ? `${ok}_DIAS` : "OUTRA";
 }
 
 const DIAS_EN = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];

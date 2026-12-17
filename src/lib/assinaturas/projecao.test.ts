@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   CAMPOS_GRAVADOS,
   assinaturaVtexSchema,
+  FREQUENCIAS_DIAS,
   dataSP,
   diaDaSemana,
   normalizarCep,
@@ -57,12 +58,12 @@ test("projeção grava só os campos permitidos e nenhum dado pessoal", () => {
   for (const p of PESSOAIS) assert.ok(!json.includes(p), `vazou: ${p}`);
 });
 
-test("projeção: semanal de quinta", () => {
+test("projeção: a cada 7 dias (WEEKLY 1), de quinta", () => {
   const linha = projetarAssinatura(assinaturaVtexSchema.parse(vtex), "05415-030", 42);
   assert.deepEqual(linha, {
     vtex_subscription_id: "F35A8B497EA9E5A6D8F3778CBBA4C9E3",
     status: "ATIVA",
-    frequencia: "SEMANAL",
+    frequencia: "7_DIAS",
     plano_id: "mantiqueira.assinatura.semanal",
     periodicidade: "WEEKLY",
     intervalo: 1,
@@ -95,21 +96,24 @@ test("status e frequências", () => {
     "INCOMPLETA",
   ]);
   assert.equal(assinaturaVtexSchema.safeParse({ ...vtex, status: "OUTRO" }).success, false);
-  assert.equal(rotuloFrequencia("WEEKLY", 2), "QUINZENAL");
-  assert.equal(rotuloFrequencia("DAILY", 14), "QUINZENAL");
-  assert.equal(rotuloFrequencia("MONTHLY", 1), "MENSAL");
-  assert.equal(rotuloFrequencia("MONTHLY", 3), "OUTRA");
-  assert.equal(rotuloFrequencia(null, null), "OUTRA");
+  // "7 day" … "35 day" da VTEX = DAILY + intervalo; WEEKLY equivalente dá o mesmo rótulo
+  for (const d of FREQUENCIAS_DIAS) {
+    assert.equal(rotuloFrequencia("DAILY", d), `${d}_DIAS`);
+    assert.equal(rotuloFrequencia("WEEKLY", d / 7), `${d}_DIAS`);
+  }
+  for (const [p, n] of [["DAILY", 15], ["DAILY", 30], ["DAILY", 42], ["WEEKLY", 6], ["MONTHLY", 1], [null, null]] as const) {
+    assert.equal(rotuloFrequencia(p, n), "OUTRA", `${p} ${n}`);
+  }
 });
 
-test("mensal usa o dia da semana do próximo ciclo", () => {
-  const mensal = assinaturaVtexSchema.parse({
+test("DAILY (\"21 day\") usa o dia da semana do próximo ciclo", () => {
+  const a21 = assinaturaVtexSchema.parse({
     ...vtex,
     nextPurchaseDate: "2026-12-07T12:00:00Z", // segunda
-    plan: { ...vtex.plan, frequency: { periodicity: "MONTHLY", interval: 1 }, purchaseDay: "7" },
+    plan: { ...vtex.plan, frequency: { periodicity: "DAILY", interval: 21 }, purchaseDay: "Not_Applicable" },
   });
-  const linha = projetarAssinatura(mensal, "05415030", 1);
-  assert.equal(linha.frequencia, "MENSAL");
+  const linha = projetarAssinatura(a21, "05415030", 1);
+  assert.equal(linha.frequencia, "21_DIAS");
   assert.equal(linha.dia_entrega, 1);
 });
 

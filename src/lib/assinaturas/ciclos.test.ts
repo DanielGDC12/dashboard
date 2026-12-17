@@ -27,6 +27,11 @@ test("ciclo pulado não conta; sem próximo ciclo não conta", () => {
   assert.deepEqual(ciclosNaSemana({ periodicidade: "WEEKLY", intervalo: 1, proximo_ciclo: null }, INI, FIM), []);
 });
 
+test("a cada 21 dias (\"21 day\" = DAILY 21): só na semana da fase certa", () => {
+  assert.deepEqual(ciclosNaSemana({ periodicidade: "DAILY", intervalo: 21, proximo_ciclo: "2026-12-30" }, INI, FIM), ["2026-12-09"]);
+  assert.deepEqual(ciclosNaSemana({ periodicidade: "DAILY", intervalo: 21, proximo_ciclo: "2026-12-23" }, INI, FIM), []);
+});
+
 test("diária a cada 3 dias", () => {
   assert.deepEqual(ciclosNaSemana({ periodicidade: "DAILY", intervalo: 3, proximo_ciclo: "2026-12-09" }, INI, FIM), ["2026-12-09", "2026-12-12"]);
 });
