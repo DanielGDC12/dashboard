@@ -10,8 +10,9 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Território", href: "/", match: ["/territorio"] },
   { label: "Assinaturas", href: "/assinaturas", match: ["/assinaturas"] },
   { label: "Publicações", href: "/publicacoes", match: ["/publicacoes"] },
-  { label: "Insights", href: "/insights", match: ["/insights"] },
-  { label: "Integrações", href: "/integracoes", match: ["/integracoes"] },
+  // Ocultos temporariamente — descomentar para voltar ao menu.
+  // { label: "Insights", href: "/insights", match: ["/insights"] },
+  // { label: "Integrações", href: "/integracoes", match: ["/integracoes"] },
   { label: "Usuários e auditoria", href: "/usuarios", match: ["/usuarios"] },
 ];
 
