@@ -1,25 +1,28 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { requireUser } from "@/lib/auth/dal";
-import { SITUACOES, type Situacao } from "@/lib/assinaturas/area";
-import { POR_TELA, consultarAssinaturas, type ConsultaAssinaturas, type FiltroStatus } from "@/lib/assinaturas/consulta";
+import { SITUACOES } from "@/lib/assinaturas/area";
+import { PLANOS, cepComHifen, hrefAssinaturas, lerFiltros, planoParam, temFiltro, type Filtros, type FiltroStatus } from "@/lib/assinaturas/filtros";
+import { POR_PAGINA, listarAssinaturas, type Copia, type ListaAssinaturas } from "@/lib/assinaturas/lista";
+import { FREQUENCIA_LABEL } from "@/lib/assinaturas/projecao";
 import { fmt, formatCep, plural } from "@/lib/territorio/status";
-import { LacunaNote, PageHead, PillLink, SectionCard } from "@/components/territorio/ui";
+import { LacunaNote, PageHead, PillLink, SectionCard, pillClass } from "@/components/territorio/ui";
 import { Tabela } from "@/components/usuarios/ui";
 import { ChipLink, DOT } from "@/components/publicacoes/ui";
 import { DiaEntrega, ProximaEntrega, RegiaoCell, SITUACAO, SituacaoTag, frequenciaLabel } from "@/components/assinaturas/ui";
 
 /**
- * Aba Assinaturas: ativas e pausadas, consultadas na VTEX a cada acesso
- * (sem cron nem cópia no banco, por enquanto). Só dados não pessoais:
- * ID da assinatura, plano, dia, próxima entrega, CEP, região e situação na área.
+ * Aba Assinaturas: ativas e pausadas da cópia diária da VTEX (cron 06:00).
+ * Filtros Plano, Região (faixa de CEP) e Situação, que se somam (E).
+ * Só dados não pessoais: ID da assinatura, plano, dia, próxima entrega, CEP,
+ * região e situação na área.
  */
 export default function AssinaturasPage({ searchParams }: PageProps<"/assinaturas">) {
   return (
     <main className="flex w-full flex-col gap-[22px] px-5 pb-12 pt-6 lg:px-8 lg:pt-8">
       <PageHead
         title="Assinaturas"
-        description="Ativas e pausadas, consultadas na VTEX na hora. Sem dados de clientes: só a assinatura, o plano, o CEP e a região."
+        description="Ativas e pausadas, copiadas da VTEX uma vez por dia. Sem dados de clientes: só a assinatura, o plano, o CEP e a região."
       />
       <Suspense fallback={<ListaSkeleton />}>
         <Conteudo searchParams={searchParams} />
@@ -28,87 +31,198 @@ export default function AssinaturasPage({ searchParams }: PageProps<"/assinatura
   );
 }
 
-const FILTROS: { key: FiltroStatus; param: string | null; label: string; dot: string }[] = [
-  { key: "ATIVA", param: null, label: "Ativas", dot: DOT.verde },
-  { key: "PAUSADA", param: "pausadas", label: "Pausadas", dot: DOT.atencao },
+const STATUS: { key: FiltroStatus; label: string; dot: string }[] = [
+  { key: "ATIVA", label: "Ativas", dot: DOT.verde },
+  { key: "PAUSADA", label: "Pausadas", dot: DOT.atencao },
 ];
 
-function href(filtro: FiltroStatus, pagina = 1) {
-  const p = new URLSearchParams();
-  const param = FILTROS.find((f) => f.key === filtro)?.param;
-  if (param) p.set("status", param);
-  if (pagina > 1) p.set("pagina", String(pagina));
-  const s = p.toString();
-  return `/assinaturas${s ? `?${s}` : ""}`;
-}
-
 async function Conteudo({ searchParams }: { searchParams: PageProps<"/assinaturas">["searchParams"] }) {
-  const sp = await searchParams;
-  const filtro: FiltroStatus = sp.status === "pausadas" ? "PAUSADA" : "ATIVA";
-  const n = typeof sp.pagina === "string" ? Number.parseInt(sp.pagina, 10) : 1;
-  const pagina = Number.isFinite(n) ? Math.min(Math.max(n, 1), 5000) : 1;
-  // key: troca de filtro/página mostra o carregamento de novo.
+  const f = lerFiltros(await searchParams);
+  const chave = hrefAssinaturas(f, { pagina: f.pagina });
+  // key: troca de filtro/página remonta o formulário e mostra o carregamento de novo.
   return (
-    <Suspense key={`${filtro}-${pagina}`} fallback={<ListaSkeleton />}>
-      <Lista filtro={filtro} pagina={pagina} />
-    </Suspense>
+    <>
+      <FormFiltros key={`form-${chave}`} f={f} />
+      <Suspense key={chave} fallback={<ListaSkeleton semFiltros />}>
+        <Lista f={f} />
+      </Suspense>
+    </>
   );
 }
 
-async function Lista({ filtro, pagina }: { filtro: FiltroStatus; pagina: number }) {
-  await requireUser();
-  let r: ConsultaAssinaturas;
-  try {
-    r = await consultarAssinaturas(filtro, pagina);
-  } catch (err) {
-    unstable_rethrow(err);
+// -----------------------------------------------------------------------------
+// Filtros
+// -----------------------------------------------------------------------------
+const LABEL = "text-[12px] font-bold uppercase leading-[17.4px] tracking-[0.6px] text-texto-secundario";
+const CAMPO =
+  "mt-2 h-11 rounded-[8px] border border-borda-forte bg-white px-3 text-[15px] text-grafite outline-none transition focus:border-verde focus:ring-2 focus:ring-verde/20";
+
+function Campo({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col">
+      <span className={LABEL}>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function FormFiltros({ f }: { f: Filtros }) {
+  return (
+    <form action="/assinaturas" role="search" aria-label="Filtrar assinaturas" className="rounded-[10px] border border-borda bg-white p-5">
+      {f.status === "PAUSADA" && <input type="hidden" name="status" value="pausadas" />}
+      <div className="flex flex-wrap items-end gap-4">
+        <Campo label="Plano">
+          <select name="plano" defaultValue={f.plano ? planoParam(f.plano) : ""} className={`${CAMPO} w-[190px]`}>
+            <option value="">Todos</option>
+            {PLANOS.map((p) => (
+              <option key={p} value={planoParam(p)}>
+                {FREQUENCIA_LABEL[p]}
+              </option>
+            ))}
+          </select>
+        </Campo>
+
+        <fieldset className="flex flex-col">
+          <legend className={LABEL}>Região (faixa de CEP)</legend>
+          <div className="flex items-center gap-2">
+            <input
+              name="cep_de"
+              aria-label="CEP inicial"
+              defaultValue={f.cepDe ? cepComHifen(f.cepDe) : ""}
+              placeholder="00000-000"
+              inputMode="numeric"
+              maxLength={9}
+              autoComplete="off"
+              className={`${CAMPO} w-[130px] font-mono`}
+            />
+            <span className="mt-2 text-[14px] text-texto-secundario">até</span>
+            <input
+              name="cep_ate"
+              aria-label="CEP final"
+              defaultValue={f.cepAte ? cepComHifen(f.cepAte) : ""}
+              placeholder="99999-999"
+              inputMode="numeric"
+              maxLength={9}
+              autoComplete="off"
+              className={`${CAMPO} w-[130px] font-mono`}
+            />
+          </div>
+        </fieldset>
+
+        <Campo label="Situação na área">
+          <select name="situacao" defaultValue={f.situacao?.toLowerCase() ?? ""} className={`${CAMPO} w-[210px]`}>
+            <option value="">Todas</option>
+            {SITUACOES.map((s) => (
+              <option key={s} value={s.toLowerCase()}>
+                {SITUACAO[s].label}
+              </option>
+            ))}
+          </select>
+        </Campo>
+
+        <div className="flex items-center gap-2">
+          <button type="submit" className={pillClass("primario")}>
+            Filtrar
+          </button>
+          {temFiltro(f) && (
+            <PillLink href={hrefAssinaturas(f, { plano: null, cepDe: null, cepAte: null, situacao: null })} variant="neutro">
+              Limpar filtros
+            </PillLink>
+          )}
+        </div>
+      </div>
+      <p className="mt-3 text-[13px] leading-[18.9px] text-texto-secundario">
+        Os filtros se somam: aparecem só as assinaturas que atendem a todos. CEP incompleto vale como começo (054 = 05400-000 a
+        05499-999); deixe um dos lados vazio para uma faixa aberta.
+      </p>
+    </form>
+  );
+}
+
+function descreverFiltros(f: Filtros) {
+  const partes: string[] = [];
+  if (f.plano) partes.push(FREQUENCIA_LABEL[f.plano].toLowerCase());
+  if (f.cepDe && f.cepAte) partes.push(`CEP ${cepComHifen(f.cepDe)} a ${cepComHifen(f.cepAte)}`);
+  else if (f.cepDe) partes.push(`CEP a partir de ${cepComHifen(f.cepDe)}`);
+  else if (f.cepAte) partes.push(`CEP até ${cepComHifen(f.cepAte)}`);
+  if (f.situacao) partes.push(SITUACAO[f.situacao].label.toLowerCase());
+  return partes.join(" · ");
+}
+
+// -----------------------------------------------------------------------------
+// Lista
+// -----------------------------------------------------------------------------
+const quando = (iso: string) =>
+  new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })
+    .format(new Date(iso))
+    .replace(", ", " às ");
+
+function AvisoCopia({ ultima, ultimaOk }: { ultima: Copia | null; ultimaOk: Copia | null }) {
+  if (!ultimaOk) {
     return (
       <LacunaNote>
-        Não foi possível consultar as assinaturas na VTEX agora. {(err as Error).message}
+        {ultima?.status === "EM_ANDAMENTO"
+          ? `A primeira cópia das assinaturas está sendo feita (desde ${quando(ultima.iniciadaEm)}). Volte em alguns minutos.`
+          : "A cópia das assinaturas ainda não foi feita. Ela roda todo dia entre 06:00 e 06:59; para a primeira carga, rode o cron na Vercel (Settings → Cron Jobs → Run)."}
+        {ultima?.status === "FALHA" && ` A última tentativa (${quando(ultima.iniciadaEm)}) falhou: ${ultima.erro ?? "sem detalhe"}.`}
       </LacunaNote>
     );
   }
+  if (ultima && ultima !== ultimaOk && ultima.iniciadaEm !== ultimaOk.iniciadaEm) {
+    return (
+      <LacunaNote>
+        {ultima.status === "EM_ANDAMENTO"
+          ? `Atualizando a cópia desde ${quando(ultima.iniciadaEm)}. Enquanto isso, a lista mistura a cópia de ${quando(ultimaOk.iniciadaEm)} com o que já foi atualizado.`
+          : `A atualização de ${quando(ultima.iniciadaEm)} falhou (${ultima.erro ?? "sem detalhe"}). A lista é da cópia de ${quando(ultimaOk.iniciadaEm)}, com o que a tentativa chegou a atualizar.`}
+      </LacunaNote>
+    );
+  }
+  return null;
+}
 
-  const contagem = new Map<Situacao, number>();
-  for (const l of r.linhas) contagem.set(l.situacao, (contagem.get(l.situacao) ?? 0) + 1);
-  const hora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }).format(new Date(r.consultadoEm));
-  const total = r.totais[filtro];
+async function Lista({ f }: { f: Filtros }) {
+  await requireUser();
+  let r: ListaAssinaturas;
+  try {
+    r = await listarAssinaturas(f);
+  } catch (err) {
+    unstable_rethrow(err);
+    return <LacunaNote>Não foi possível ler as assinaturas agora. {(err as Error).message}</LacunaNote>;
+  }
+
+  const total = r.totais[f.status];
+  const filtros = descreverFiltros(f);
+  const copia = r.ultimaOk;
 
   return (
     <>
+      <AvisoCopia ultima={r.ultima} ultimaOk={r.ultimaOk} />
+
       <div className="flex flex-wrap items-center gap-2.5">
-        {FILTROS.map((f) => (
+        {STATUS.map((s) => (
           <ChipLink
-            key={f.key}
-            href={href(f.key)}
-            ativo={f.key === filtro}
-            label={f.label}
-            dot={f.dot}
-            count={r.totais[f.key] != null ? fmt(r.totais[f.key]!) : undefined}
+            key={s.key}
+            href={hrefAssinaturas(f, { status: s.key })}
+            ativo={s.key === f.status}
+            label={s.label}
+            dot={s.dot}
+            count={fmt(r.totais[s.key])}
           />
         ))}
-        <p className="ml-auto text-[13px] leading-[18.9px] text-texto-secundario">Consultado na VTEX às {hora}</p>
+        {copia && (
+          <p
+            className="ml-auto text-[13px] leading-[18.9px] text-texto-secundario"
+            title={copia.totalVtex != null ? `A VTEX informou ${fmt(copia.totalVtex)} ativas e pausadas nessa cópia.` : undefined}
+          >
+            Cópia da VTEX de {quando(copia.finalizadaEm ?? copia.iniciadaEm)}
+          </p>
+        )}
       </div>
 
       <SectionCard
         id="lista"
-        title={FILTROS.find((f) => f.key === filtro)!.label}
-        subtitle={
-          total != null
-            ? `${plural(total, "assinatura", "assinaturas")} · página ${fmt(r.pagina)} de ${fmt(r.totalPaginas)} · ${POR_TELA} por página`
-            : `Página ${fmt(r.pagina)}`
-        }
-        action={
-          contagem.size > 0 ? (
-            <ul aria-label="Situação na área nesta página" className="flex flex-wrap gap-1.5">
-              {SITUACOES.filter((s) => contagem.has(s)).map((s) => (
-                <li key={s} title={SITUACAO[s].ajuda} className="rounded-full bg-fundo-bloco px-2.5 py-1 text-[12px] font-semibold text-grafite">
-                  {SITUACAO[s].label} {contagem.get(s)}
-                </li>
-              ))}
-            </ul>
-          ) : undefined
-        }
+        title={STATUS.find((s) => s.key === f.status)!.label}
+        subtitle={`${plural(total, "assinatura", "assinaturas")}${filtros ? ` com ${filtros}` : ""} · página ${fmt(r.pagina)} de ${fmt(r.totalPaginas)} · ${POR_PAGINA} por página`}
       >
         <Tabela
           colunas={[
@@ -136,36 +250,38 @@ async function Lista({ filtro, pagina }: { filtro: FiltroStatus; pagina: number 
               <SituacaoTag key="s" situacao={l.situacao} />,
             ],
           }))}
-          vazio={pagina > 1 ? "Nenhuma assinatura nesta página." : "Nenhuma assinatura com esse status."}
+          vazio={
+            f.pagina > 1 && total > 0
+              ? "Nenhuma assinatura nesta página."
+              : temFiltro(f)
+                ? "Nenhuma assinatura atende a todos esses filtros."
+                : "Nenhuma assinatura com esse status na cópia."
+          }
         />
 
-        <nav aria-label="Paginação" className="flex flex-wrap items-center justify-between gap-3 py-4">
-          <p className="text-[13px] leading-[18.9px] text-texto-secundario">
-            A VTEX não mantém a ordem entre consultas: ao trocar de página, uma assinatura pode se repetir ou não aparecer.
-            {r.repetidas > 0 && ` ${plural(r.repetidas, "repetida foi omitida", "repetidas foram omitidas")} nesta página.`}
-            {r.invalidas > 0 && ` ${plural(r.invalidas, "item veio", "itens vieram")} fora do formato e não aparece${r.invalidas > 1 ? "m" : ""}.`}
-          </p>
-          <div className="flex gap-2">
+        {r.totalPaginas > 1 && (
+          <nav aria-label="Paginação" className="flex flex-wrap items-center justify-end gap-2 py-4">
             {r.pagina > 1 && (
-              <PillLink href={href(filtro, r.pagina - 1)} variant="neutro">
+              <PillLink href={hrefAssinaturas(f, { pagina: r.pagina - 1 })} variant="neutro">
                 Anterior
               </PillLink>
             )}
             {r.pagina < r.totalPaginas && (
-              <PillLink href={href(filtro, r.pagina + 1)} variant="neutro">
+              <PillLink href={hrefAssinaturas(f, { pagina: r.pagina + 1 })} variant="neutro">
                 Próxima
               </PillLink>
             )}
-          </div>
-        </nav>
+          </nav>
+        )}
       </SectionCard>
     </>
   );
 }
 
-function ListaSkeleton() {
+function ListaSkeleton({ semFiltros }: { semFiltros?: boolean }) {
   return (
-    <div aria-busy="true" aria-label="Consultando assinaturas na VTEX" className="flex flex-col gap-[22px]">
+    <div aria-busy="true" aria-label="Carregando assinaturas" className="flex flex-col gap-[22px]">
+      {!semFiltros && <div className="h-[132px] animate-pulse rounded-[10px] bg-fundo-bloco" />}
       <div className="flex gap-2.5">
         <div className="h-9 w-32 animate-pulse rounded-full bg-cinza" />
         <div className="h-9 w-32 animate-pulse rounded-full bg-cinza" />

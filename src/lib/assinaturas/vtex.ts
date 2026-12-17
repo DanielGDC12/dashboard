@@ -96,16 +96,18 @@ export async function listarPorStatus(cfg: Config, status: StatusConsulta, pagin
   return { itens: Array.isArray(body) ? body : [], total };
 }
 
-/** Uma página da lista de assinaturas (todas as situações). Corpo bruto: passar pela projeção. */
-export async function listarAssinaturas(cfg: Config, pagina: number): Promise<unknown[]> {
-  const { body } = await getVtex<unknown[]>(cfg, "/api/rns/pub/subscriptions", {
-    page: String(pagina),
-    size: String(TAMANHO_PAGINA),
-  });
-  return Array.isArray(body) ? body : [];
-}
-
 const idSeguro = (id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id);
+
+/**
+ * Uma assinatura pelo ID (para conferir as que não vieram na lista).
+ * null = não existe mais na VTEX (404); undefined = ID fora do formato, não
+ * consultado. Corpo bruto: passar pela projeção.
+ */
+export async function buscarAssinatura(cfg: Config, id: string): Promise<unknown | null | undefined> {
+  if (!idSeguro(id)) return undefined;
+  const { status, body } = await getVtex<unknown>(cfg, `/api/rns/pub/subscriptions/${id}`, {});
+  return status === 404 ? null : body;
+}
 
 type DocEndereco = { id?: string; addressName?: string; postalCode?: string | null };
 

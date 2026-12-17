@@ -8,6 +8,9 @@ import { createServerClient } from "@supabase/ssr";
  * needs database lookups.
  */
 export async function proxy(request: NextRequest) {
+  // Cron da Vercel: sem sessão; a rota confere o CRON_SECRET.
+  if (request.nextUrl.pathname.startsWith("/api/cron/")) return NextResponse.next();
+
   let response = NextResponse.next({ request });
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

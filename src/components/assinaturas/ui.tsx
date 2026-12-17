@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Situacao } from "@/lib/assinaturas/area";
-import type { Regiao } from "@/lib/assinaturas/consulta";
+import type { Regiao } from "@/lib/assinaturas/lista";
 import { FREQUENCIA_LABEL, type Frequencia } from "@/lib/assinaturas/projecao";
 import { diaCurto } from "@/lib/territorio/status";
 import { Tag } from "@/components/publicacoes/ui";

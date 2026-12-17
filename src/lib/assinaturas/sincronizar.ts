@@ -2,30 +2,59 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { selectTodos } from "@/lib/iota/dados";
 import { assinaturaVtexSchema, normalizarCep, projetarAssinatura, type AssinaturaLocal, type AssinaturaVtex } from "./projecao";
-import { TAMANHO_PAGINA, cepsDosEnderecos, listarAssinaturas, vtexConfig } from "./vtex";
+import { TAMANHO_PAGINA, buscarAssinatura, cepsDosEnderecos, listarPorStatus, vtexConfig, type StatusConsulta } from "./vtex";
 
 /*
- * Sincronização VTEX → public.assinatura (só leitura na VTEX).
+ * Sincronização VTEX → public.assinatura (só leitura na VTEX), em etapas.
  *
- *  1. lê todas as páginas de GET /api/rns/pub/subscriptions (15 por página);
- *  2. busca o CEP de cada endereço no Master Data (só postalCode);
- *  3. resolve a rua pelo CEP no nosso cadastro (só quando o CEP é de uma rua só);
- *  4. projeta (projecao.ts) e faz upsert por vtex_subscription_id;
- *  5. registra o resultado em public.sincronizacao (só contagens).
+ *  1. ACTIVE e PAUSED: lê as páginas de GET /api/rns/pub/subscriptions (15 por
+ *     página, CONCORRENCIA em paralelo), busca o CEP no Master Data (só
+ *     postalCode), resolve a rua pelo CEP, projeta (projecao.ts, sem dados
+ *     pessoais) e faz upsert com sincronizado_em = início da sincronização;
+ *  2. CONFERIR: as ATIVA/PAUSADA do banco que não vieram na lista (cancelada,
+ *     expirada, ou pulada pela paginação instável da VTEX) são lidas uma a uma
+ *     pelo ID; 404 = não existe mais, fica EXCLUIDA (não apaga: análises de
+ *     impacto apontam para a linha);
+ *  3. registra o resumo em public.sincronizacao (só contagens).
+ *
+ * Etapas: o plano Hobby da Vercel corta a função em 300 s. Cada etapa roda até
+ * `prazo`, guarda o cursor em sincronizacao.resumo e devolve `continuar`; a rota
+ * do cron chama a próxima etapa. Uma sincronização por vez (EM_ANDAMENTO).
  *
  * Grava com o service role: os usuários do painel só leem assinatura.
- * Assinaturas que somem da VTEX ficam com o sincronizado_em antigo.
  */
 
 export type TipoSincronizacao = "AUTOMATICA" | "MANUAL" | "CARGA_INICIAL";
 
+type Admin = ReturnType<typeof createAdminClient>;
+type Fase = StatusConsulta | "CONFERIR" | "FIM";
+const ORDEM_FASES: Fase[] = ["ACTIVE", "PAUSED", "CONFERIR", "FIM"];
+
+type Cursor = {
+  fase: Fase;
+  /** próxima página da lista (fases ACTIVE/PAUSED) */
+  pagina: number;
+  /** última página pelo x-total-count da primeira página (null = ainda não lida) */
+  ultimaPagina: number | null;
+  /** último vtex_subscription_id conferido (fase CONFERIR) */
+  ultimoId: string;
+};
+
 export type ResumoSincronizacao = {
+  etapas: number;
   paginas: number;
+  /** itens lidos nas listas (pode repetir: a ordem da VTEX é instável) */
   lidas: number;
-  gravadas: number;
-  /** resposta fora do formato esperado (não gravadas) */
+  /** itens fora do formato esperado (não gravados) */
   invalidas: number;
-  porStatus: Record<string, number>;
+  /** total de cada status informado pela VTEX (x-total-count) */
+  totalVtex: Partial<Record<StatusConsulta, number>>;
+  /** fora da lista, conferidas pelo ID */
+  conferidas: number;
+  /** 404 na VTEX: marcadas EXCLUIDA */
+  excluidas: number;
+  /** linhas atualizadas nesta sincronização (únicas), contadas no fim */
+  copiadas: number | null;
   retirada: number;
   /** endereço sem CEP válido no Master Data */
   semCep: number;
@@ -34,106 +63,240 @@ export type ResumoSincronizacao = {
   /** CEP de mais de uma rua (ex.: CEP geral da cidade) */
   cepAmbiguo: number;
   duracaoMs: number;
+  atualizadoEm: string;
+  cursor: Cursor;
 };
 
-export type ResultadoSincronizacao = { ok: boolean; resumo: ResumoSincronizacao; erro: string | null };
-
-const LIMITE_PAGINAS = Number(process.env.VTEX_SYNC_MAX_PAGINAS ?? 4000); // 60 mil assinaturas
+const LIMITE_PAGINAS = Number(process.env.VTEX_SYNC_MAX_PAGINAS ?? 4000); // por status
 const CONCORRENCIA = Math.max(1, Number(process.env.VTEX_SYNC_CONCORRENCIA ?? 3));
+const MAX_ETAPAS = Math.max(1, Number(process.env.VTEX_SYNC_MAX_ETAPAS ?? 20));
+/** EM_ANDAMENTO sem atualizar há mais que isso = etapa interrompida. */
+const ABANDONADA_MS = 10 * 60_000;
 
-export async function sincronizarAssinaturas(opts: { tipo: TipoSincronizacao; usuarioEmail?: string | null }): Promise<ResultadoSincronizacao> {
-  const inicio = new Date();
-  const resumo: ResumoSincronizacao = {
+function resumoInicial(): ResumoSincronizacao {
+  return {
+    etapas: 0,
     paginas: 0,
     lidas: 0,
-    gravadas: 0,
     invalidas: 0,
-    porStatus: {},
+    totalVtex: {},
+    conferidas: 0,
+    excluidas: 0,
+    copiadas: null,
     retirada: 0,
     semCep: 0,
     cepForaDoCadastro: 0,
     cepAmbiguo: 0,
     duracaoMs: 0,
+    atualizadoEm: new Date().toISOString(),
+    cursor: { fase: "ACTIVE", pagina: 1, ultimaPagina: null, ultimoId: "" },
   };
-  let admin: ReturnType<typeof createAdminClient>;
-  try {
-    admin = createAdminClient();
-  } catch (err) {
-    return { ok: false, resumo, erro: (err as Error).message };
+}
+
+export type Abertura = { ok: true; id: number } | { ok: false; motivo: string };
+
+/** Abre uma sincronização nova ou confirma a retomada de `continuar`. */
+export async function abrirSincronizacao(opts: { tipo: TipoSincronizacao; continuar?: number | null; usuarioEmail?: string | null }): Promise<Abertura> {
+  const admin = createAdminClient();
+
+  if (opts.continuar != null) {
+    const { data, error } = await admin.from("sincronizacao").select("id, status").eq("id", opts.continuar).maybeSingle();
+    if (error) return { ok: false, motivo: error.message };
+    if (!data || data.status !== "EM_ANDAMENTO") return { ok: false, motivo: `Sincronização ${opts.continuar} não está em andamento.` };
+    return { ok: true, id: data.id };
   }
-  let erro: string | null = null;
+
+  const { data: abertas, error: e1 } = await admin
+    .from("sincronizacao")
+    .select("id, resumo, iniciada_em")
+    .eq("origem", "VTEX")
+    .eq("status", "EM_ANDAMENTO");
+  if (e1) return { ok: false, motivo: e1.message };
+  for (const s of abertas ?? []) {
+    const visto = Date.parse((s.resumo as ResumoSincronizacao | null)?.atualizadoEm ?? s.iniciada_em);
+    if (Date.now() - visto < ABANDONADA_MS) return { ok: false, motivo: `Já há uma sincronização em andamento (${s.id}).` };
+    await finalizar(admin, s.id, (s.resumo as ResumoSincronizacao | null) ?? resumoInicial(), s.iniciada_em, "Interrompida: a etapa parou de responder.");
+  }
+
+  const { data, error } = await admin
+    .from("sincronizacao")
+    .insert({ usuario_email: opts.usuarioEmail ?? null, tipo: opts.tipo, origem: "VTEX", status: "EM_ANDAMENTO", resumo: resumoInicial() })
+    .select("id")
+    .single();
+  if (error) return { ok: false, motivo: error.message };
+  return { ok: true, id: data.id };
+}
+
+/**
+ * Roda uma etapa até `prazo` (epoch ms). `continuar`: falta etapa.
+ * Erros encerram a sincronização como FALHA (o que já foi gravado fica).
+ */
+export async function executarEtapa(id: number, prazo: number): Promise<{ continuar: boolean; erro: string | null }> {
+  const admin = createAdminClient();
+  const { data: linha, error } = await admin.from("sincronizacao").select("status, resumo, iniciada_em").eq("id", id).maybeSingle();
+  if (error || !linha) return { continuar: false, erro: error?.message ?? `Sincronização ${id} não encontrada.` };
+  if (linha.status !== "EM_ANDAMENTO") return { continuar: false, erro: null };
+
+  const resumo: ResumoSincronizacao = { ...resumoInicial(), ...(linha.resumo as Partial<ResumoSincronizacao> | null) };
+  // sincronizado_em de tudo que esta sincronização gravar (ms, sem fuso, para comparar igual)
+  const inicio = new Date(linha.iniciada_em).toISOString();
+  resumo.etapas += 1;
+  await salvar(admin, id, resumo).catch(() => undefined); // conta a etapa e mostra que está viva
 
   try {
+    if (resumo.etapas > MAX_ETAPAS) throw new Error(`Passou de ${MAX_ETAPAS} etapas (VTEX_SYNC_MAX_ETAPAS).`);
     const cfg = vtexConfig();
     const ruaDoCep = await carregarRuasPorCep(admin);
+    const ctx: Contexto = { admin, cfg, ruaDoCep, resumo, inicio };
 
-    const processarPagina = async (pagina: number) => {
-      const brutas = await listarAssinaturas(cfg, pagina);
-      const validas: AssinaturaVtex[] = [];
-      for (const b of brutas) {
-        const p = assinaturaVtexSchema.safeParse(b);
-        if (p.success) validas.push(p.data);
-        else resumo.invalidas += 1;
-      }
-      const residenciais = validas.filter((a) => a.shippingAddress && a.shippingAddress.addressType !== "pickup");
-      const ceps = await cepsDosEnderecos(cfg, residenciais.map((a) => a.shippingAddress!.addressId));
-
-      const linhas: AssinaturaLocal[] = validas.map((a) => {
-        const cep = a.shippingAddress ? normalizarCep(ceps.get(a.shippingAddress.addressId)) : null;
-        const ruas = cep ? ruaDoCep.get(cep) : undefined;
-        const linha = projetarAssinatura(a, cep, ruas?.length === 1 ? ruas[0] : null);
-        resumo.porStatus[linha.status] = (resumo.porStatus[linha.status] ?? 0) + 1;
-        if (linha.tipo_endereco === "pickup") resumo.retirada += 1;
-        else if (!linha.cep) resumo.semCep += 1;
-        else if (!ruas) resumo.cepForaDoCadastro += 1;
-        else if (ruas.length > 1) resumo.cepAmbiguo += 1;
-        return linha;
-      });
-
-      resumo.lidas += brutas.length;
-      resumo.paginas += 1;
-      await gravar(admin, linhas, inicio.toISOString());
-      resumo.gravadas += linhas.length;
-      return brutas.length;
-    };
-
-    // Páginas em grupos de CONCORRENCIA; para na primeira página incompleta.
-    let proxima = 1;
-    let fim = false;
-    while (!fim) {
-      if (proxima > LIMITE_PAGINAS) throw new Error(`Parou em ${LIMITE_PAGINAS} páginas (VTEX_SYNC_MAX_PAGINAS).`);
-      const grupo = Array.from({ length: CONCORRENCIA }, (_, i) => proxima + i);
-      proxima += CONCORRENCIA;
-      const tamanhos = await Promise.all(grupo.map(processarPagina));
-      fim = tamanhos.some((n) => n < TAMANHO_PAGINA);
+    while (Date.now() < prazo) {
+      const fase = resumo.cursor.fase;
+      if (fase === "FIM") break;
+      const terminou = fase === "CONFERIR" ? await conferirLote(ctx) : await lerGrupo(ctx, fase);
+      if (terminou) resumo.cursor = { fase: ORDEM_FASES[ORDEM_FASES.indexOf(fase) + 1], pagina: 1, ultimaPagina: null, ultimoId: "" };
+      await salvar(admin, id, resumo);
     }
+
+    if (resumo.cursor.fase !== "FIM") return { continuar: true, erro: null };
+
+    const { count } = await admin.from("assinatura").select("id", { count: "exact", head: true }).eq("sincronizado_em", inicio);
+    resumo.copiadas = count ?? null;
+    await finalizar(admin, id, resumo, linha.iniciada_em, null);
+    return { continuar: false, erro: null };
   } catch (err) {
-    erro = (err as Error).message.slice(0, 500);
-    console.error("[assinaturas] sincronização", erro);
+    const msg = (err as Error).message.slice(0, 500);
+    console.error("[assinaturas] sincronização", id, msg);
+    await finalizar(admin, id, resumo, linha.iniciada_em, msg);
+    return { continuar: false, erro: msg };
   }
+}
 
-  resumo.duracaoMs = Date.now() - inicio.getTime();
-  const { error } = await admin.from("sincronizacao").insert({
-    usuario_email: opts.usuarioEmail ?? null,
-    tipo: opts.tipo,
-    origem: "VTEX",
-    status: erro ? "FALHA" : "OK",
-    registros_lidos: resumo.lidas,
-    erro,
-    resumo,
-    iniciada_em: inicio.toISOString(),
-    finalizada_em: new Date().toISOString(),
+/** Encerra como FALHA (ex.: a rota não conseguiu chamar a próxima etapa). */
+export async function marcarFalha(id: number, erro: string) {
+  const admin = createAdminClient();
+  const { data } = await admin.from("sincronizacao").select("status, resumo, iniciada_em").eq("id", id).maybeSingle();
+  if (data?.status === "EM_ANDAMENTO") await finalizar(admin, id, (data.resumo as ResumoSincronizacao) ?? resumoInicial(), data.iniciada_em, erro);
+}
+
+// -----------------------------------------------------------------------------
+
+type Contexto = {
+  admin: Admin;
+  cfg: ReturnType<typeof vtexConfig>;
+  ruaDoCep: Map<string, number[]>;
+  resumo: ResumoSincronizacao;
+  inicio: string;
+};
+
+/** Um grupo de páginas da lista de um status. true = acabou a lista. */
+async function lerGrupo(ctx: Contexto, status: StatusConsulta): Promise<boolean> {
+  const c = ctx.resumo.cursor;
+  if (c.pagina > LIMITE_PAGINAS) throw new Error(`Parou em ${LIMITE_PAGINAS} páginas de ${status} (VTEX_SYNC_MAX_PAGINAS).`);
+  const ultima = Math.min(c.ultimaPagina ?? Infinity, LIMITE_PAGINAS);
+  const paginas = Array.from({ length: CONCORRENCIA }, (_, i) => c.pagina + i).filter((p) => p <= ultima);
+  if (!paginas.length) return true;
+
+  const lidas = await Promise.all(
+    paginas.map(async (p) => {
+      const { itens, total } = await listarPorStatus(ctx.cfg, status, p);
+      await projetarEGravar(ctx, itens);
+      return { n: itens.length, total };
+    }),
+  );
+  ctx.resumo.paginas += paginas.length;
+
+  const total = lidas.find((l) => l.total != null)?.total ?? null;
+  if (total != null) {
+    ctx.resumo.totalVtex[status] = total;
+    c.ultimaPagina ??= Math.max(1, Math.ceil(total / TAMANHO_PAGINA));
+  }
+  c.pagina = paginas[paginas.length - 1] + 1;
+  // Sem total: para na primeira página incompleta.
+  return c.ultimaPagina != null ? c.pagina > c.ultimaPagina : lidas.some((l) => l.n < TAMANHO_PAGINA);
+}
+
+/** Um lote de ATIVA/PAUSADA que não vieram na lista, lidas pelo ID. true = não sobrou nenhuma. */
+async function conferirLote(ctx: Contexto): Promise<boolean> {
+  const c = ctx.resumo.cursor;
+  const { data, error } = await ctx.admin
+    .from("assinatura")
+    .select("vtex_subscription_id")
+    .in("status", ["ATIVA", "PAUSADA"])
+    .or(`sincronizado_em.is.null,sincronizado_em.lt."${ctx.inicio}"`)
+    .gt("vtex_subscription_id", c.ultimoId)
+    .order("vtex_subscription_id")
+    .limit(CONCORRENCIA * TAMANHO_PAGINA);
+  if (error) throw new Error(`Falha ao ler as assinaturas a conferir: ${error.message}`);
+  const ids = (data ?? []).map((x) => x.vtex_subscription_id as string);
+  if (!ids.length) return true;
+
+  const brutas: unknown[] = [];
+  const sumiram: string[] = [];
+  for (let i = 0; i < ids.length; i += CONCORRENCIA) {
+    const grupo = ids.slice(i, i + CONCORRENCIA);
+    const r = await Promise.all(grupo.map((id) => buscarAssinatura(ctx.cfg, id)));
+    r.forEach((b, j) => {
+      if (b === null) sumiram.push(grupo[j]);
+      else if (b !== undefined) brutas.push(b);
+    });
+  }
+  // 404 em todas de um lote grande = rota ou permissão errada, não exclusão em massa.
+  if (sumiram.length === ids.length && ids.length >= 5) {
+    throw new Error(`A VTEX respondeu 404 para todas as ${ids.length} assinaturas conferidas. Nada foi marcado; confira a rota e a app key.`);
+  }
+  await projetarEGravar(ctx, brutas, false);
+  if (sumiram.length) {
+    const { error: e2 } = await ctx.admin
+      .from("assinatura")
+      .update({ status: "EXCLUIDA", sincronizado_em: ctx.inicio })
+      .in("vtex_subscription_id", sumiram);
+    if (e2) throw new Error(`Falha ao marcar assinaturas que não existem mais: ${e2.message}`);
+  }
+  ctx.resumo.conferidas += ids.length;
+  ctx.resumo.excluidas += sumiram.length;
+  c.ultimoId = ids[ids.length - 1];
+  return false;
+}
+
+/** Valida, busca o CEP, projeta e faz upsert. Nada do corpo bruto sai daqui. */
+async function projetarEGravar(ctx: Contexto, brutas: unknown[], daLista = true) {
+  const { resumo } = ctx;
+  const validas = new Map<string, AssinaturaVtex>();
+  for (const b of brutas) {
+    const p = assinaturaVtexSchema.safeParse(b);
+    if (p.success) validas.set(p.data.id, p.data);
+    else resumo.invalidas += 1;
+  }
+  if (daLista) resumo.lidas += brutas.length;
+
+  const lista = [...validas.values()];
+  const residenciais = lista.filter((a) => a.shippingAddress && a.shippingAddress.addressType !== "pickup");
+  const ceps = await cepsDosEnderecos(ctx.cfg, residenciais.map((a) => a.shippingAddress!.addressId));
+
+  const linhas: AssinaturaLocal[] = lista.map((a) => {
+    const cep = a.shippingAddress ? normalizarCep(ceps.get(a.shippingAddress.addressId)) : null;
+    const ruas = cep ? ctx.ruaDoCep.get(cep) : undefined;
+    const linha = projetarAssinatura(a, cep, ruas?.length === 1 ? ruas[0] : null);
+    if (linha.tipo_endereco === "pickup") resumo.retirada += 1;
+    else if (!linha.cep) resumo.semCep += 1;
+    else if (!ruas) resumo.cepForaDoCadastro += 1;
+    else if (ruas.length > 1) resumo.cepAmbiguo += 1;
+    return linha;
   });
-  if (error) console.error("[assinaturas] registrar sincronização", error.message);
+  if (!linhas.length) return;
 
-  return { ok: !erro, resumo, erro };
+  const { error } = await ctx.admin
+    .from("assinatura")
+    .upsert(
+      linhas.map((l) => ({ ...l, sincronizado_em: ctx.inicio })),
+      { onConflict: "vtex_subscription_id" },
+    );
+  if (error) throw new Error(`Falha ao gravar assinaturas: ${error.message}`);
 }
 
 /** CEP → ids das ruas do território com aquele CEP. */
-async function carregarRuasPorCep(admin: ReturnType<typeof createAdminClient>) {
-  const ruas = await selectTodos<{ id: number; cep: string }>((de, ate) =>
-    admin.from("rua").select("id, cep").order("id").range(de, ate),
-  );
+async function carregarRuasPorCep(admin: Admin) {
+  const ruas = await selectTodos<{ id: number; cep: string }>((de, ate) => admin.from("rua").select("id, cep").order("id").range(de, ate));
   const mapa = new Map<string, number[]>();
   for (const r of ruas) {
     const cep = normalizarCep(r.cep);
@@ -143,13 +306,19 @@ async function carregarRuasPorCep(admin: ReturnType<typeof createAdminClient>) {
   return mapa;
 }
 
-async function gravar(admin: ReturnType<typeof createAdminClient>, linhas: AssinaturaLocal[], sincronizadoEm: string) {
-  if (!linhas.length) return;
+async function salvar(admin: Admin, id: number, resumo: ResumoSincronizacao) {
+  resumo.atualizadoEm = new Date().toISOString();
+  const { error } = await admin.from("sincronizacao").update({ resumo, registros_lidos: resumo.lidas }).eq("id", id);
+  if (error) throw new Error(`Falha ao salvar o andamento: ${error.message}`);
+}
+
+async function finalizar(admin: Admin, id: number, resumo: ResumoSincronizacao, iniciadaEm: string, erro: string | null) {
+  const agora = new Date();
+  resumo.atualizadoEm = agora.toISOString();
+  resumo.duracaoMs = agora.getTime() - Date.parse(iniciadaEm);
   const { error } = await admin
-    .from("assinatura")
-    .upsert(
-      linhas.map((l) => ({ ...l, sincronizado_em: sincronizadoEm })),
-      { onConflict: "vtex_subscription_id" },
-    );
-  if (error) throw new Error(`Falha ao gravar assinaturas: ${error.message}`);
+    .from("sincronizacao")
+    .update({ status: erro ? "FALHA" : "OK", erro, resumo, registros_lidos: resumo.lidas, finalizada_em: agora.toISOString() })
+    .eq("id", id);
+  if (error) console.error("[assinaturas] registrar sincronização", id, error.message);
 }
