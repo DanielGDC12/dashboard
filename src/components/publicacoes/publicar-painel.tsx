@@ -11,7 +11,8 @@ import { dataCurta } from "./ui";
 
 /*
  * Figma 05 › coluna direita: "Quando passa a valer" (escolhe a vigência que vai
- * no payload) e "Publicar versão vNN" (motivo + confirmação de aviso).
+ * no payload) e "Publicar versão vNN" (motivo). Sem confirmação de aviso aos
+ * assinantes: o painel não gere assinaturas (08/12/2026).
  */
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -50,7 +51,6 @@ export function PublicarPainel({
   const [vigencia, setVigencia] = useState(hoje);
   const [mes, setMes] = useState(() => ({ ano: Number(hoje.slice(0, 4)), mes: Number(hoje.slice(5, 7)) - 1 }));
   const [motivo, setMotivo] = useState("");
-  const [confirmou, setConfirmou] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [pendente, startTransition] = useTransition();
   const [descartarAberto, setDescartarAberto] = useState(false);
@@ -58,7 +58,7 @@ export function PublicarPainel({
   const [descartando, startDescartar] = useTransition();
 
   const entrega = primeiraEntrega(vigencia, diasNovos);
-  const pronto = confirmou && motivo.trim().length >= 3;
+  const pronto = motivo.trim().length >= 3;
 
   const celulas = useMemo(() => {
     const primeiro = new Date(Date.UTC(mes.ano, mes.mes, 1, 12));
@@ -81,7 +81,7 @@ export function PublicarPainel({
   function publicar() {
     setErro(null);
     startTransition(async () => {
-      const r = await publicarAction({ publicacaoId, motivo, confirmouAviso: confirmou as true, aplicarAPartirDe: vigencia });
+      const r = await publicarAction({ publicacaoId, motivo, aplicarAPartirDe: vigencia });
       if ("tentativa" in r && r.tentativa > 0) {
         router.push(`/publicacoes/${publicacaoId}`);
         return;
@@ -222,29 +222,14 @@ export function PublicarPainel({
             className="mt-[6px] min-h-[89px] resize-y rounded-[6px] border border-[#D9D9D9] bg-white px-[14px] py-3 text-[15px] leading-[19.5px] text-grafite placeholder:text-desabilitado-texto focus:border-verde focus:outline-none focus:ring-2 focus:ring-verde/20"
           />
 
-          <label className="mt-[14px] flex cursor-pointer gap-3 rounded-[8px] border border-borda bg-fundo-bloco px-[14px] py-[14px]">
-            <input
-              type="checkbox"
-              checked={confirmou}
-              onChange={(e) => setConfirmou(e.target.checked)}
-              className="mt-px size-5 shrink-0 cursor-pointer accent-verde"
-            />
-            <span>
-              <span className="block text-[15px] font-bold leading-[21.8px] text-grafite">
-                Confirmo que {impactados > 0 ? `os ${impactados.toLocaleString("pt-BR")} assinantes impactados` : "todos os assinantes impactados"} foram
-                avisados
-              </span>
-              <span className="mt-1 block text-[13px] leading-[18.9px] text-texto-secundario">
-                Obrigatório. Fica registrado na auditoria com seu nome.
-              </span>
-            </span>
-          </label>
-
-          {!temAnalise && (
-            <p className="mt-3 rounded-[6px] border border-[#EADFA3] bg-atencao-claro px-4 py-2.5 text-[13px] leading-[18.9px] text-atencao-texto">
-              Esta versão ainda não tem análise de impacto: só as regras de frete serão enviadas, sem atualizar assinaturas.
-            </p>
-          )}
+          <p className="mt-[14px] rounded-[8px] border border-borda bg-fundo-bloco px-[14px] py-3 text-[13px] leading-[18.9px] text-texto-secundario">
+            {!temAnalise
+              ? "Esta versão ainda não tem análise de impacto."
+              : impactados > 0
+                ? `${impactados.toLocaleString("pt-BR")} ${impactados === 1 ? "assinatura impactada" : "assinaturas impactadas"}.`
+                : "Nenhuma assinatura impactada."}{" "}
+            Publicar envia só as regras de frete: o painel não altera assinaturas na VTEX.
+          </p>
 
           {erro && (
             <div className="mt-3">
@@ -262,11 +247,9 @@ export function PublicarPainel({
           <p className="mt-[7px] text-center text-[13px] leading-[18.9px] text-texto-secundario" aria-live="polite">
             {pendente
               ? "Não feche a página até terminar o envio."
-              : !confirmou
-                ? "Marque a confirmação para publicar"
-                : motivo.trim().length < 3
-                  ? "Informe o motivo para publicar"
-                  : "Tudo pronto para publicar"}
+              : motivo.trim().length < 3
+                ? "Informe o motivo para publicar"
+                : "Tudo pronto para publicar"}
           </p>
 
           <Link

@@ -13,7 +13,6 @@ type Falha = { ok: false; erro: string };
 const envioSchema = z.object({
   publicacaoId: z.coerce.number().int().positive(),
   motivo: z.string().trim().min(3, "Informe o motivo da alteração."),
-  confirmouAviso: z.literal(true, { error: "Confirme que todos os assinantes impactados foram avisados." }),
   aplicarAPartirDe: z.iso.date().optional(),
 });
 
@@ -41,7 +40,7 @@ export async function publicarAction(input: z.input<typeof envioSchema>): Promis
   await audit(resumo.ok ? "publicacao_enviada" : "publicacao_falhou", {
     email: user.email,
     userId: user.authId,
-    metadata: { publicacaoId, tentativa: resumo.tentativa, erro: resumo.erro, lotes: resumo.lotes.length, aplicarAPartirDe, avisoConfirmado: true },
+    metadata: { publicacaoId, tentativa: resumo.tentativa, erro: resumo.erro, aplicarAPartirDe },
   });
   revalidar(publicacaoId);
   return resumo;

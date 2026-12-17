@@ -20,9 +20,13 @@ export function BadgesVersao({ status, regioes }: { status: StatusPub; regioes: 
   return <StatusPubBadge status={status} />;
 }
 
-export function AvisoTag({ card }: { card: Pick<PublicacaoCard, "assinaturas" | "avisados"> }) {
+/** Quantas assinaturas a versão impacta (só informativo: o painel não altera assinaturas). */
+export function ImpactoAssinaturasTag({ card }: { card: Pick<PublicacaoCard, "assinaturas"> }) {
+  if (card.assinaturas == null) return null;
   if (card.assinaturas === 0) return <Tag tom="outline" alto>Sem impacto</Tag>;
-  if (card.avisados === true) return <Tag tom="verde" alto>Avisados ✓</Tag>;
-  if (card.avisados === false) return <Tag tom="atencao" alto>Aviso pendente</Tag>;
-  return null;
+  return (
+    <Tag tom="atencao" alto>
+      {card.assinaturas.toLocaleString("pt-BR")} {card.assinaturas === 1 ? "assinatura impactada" : "assinaturas impactadas"}
+    </Tag>
+  );
 }

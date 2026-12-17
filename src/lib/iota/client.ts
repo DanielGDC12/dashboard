@@ -6,7 +6,8 @@ import { respostaIotaSchema, type RespostaIota } from "./contrato";
  * Nunca importe este módulo de um Client Component.
  */
 
-export type EndpointIota = "freight" | "subscription/update";
+/** O painel só publica regras de frete; assinaturas não são atualizadas por aqui (08/12/2026). */
+export type EndpointIota = "freight";
 
 export type ResultadoIota = {
   ok: boolean;

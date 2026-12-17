@@ -108,7 +108,7 @@ export function ChipLink({
   href: string;
   ativo: boolean;
   label: string;
-  count?: number;
+  count?: number | string;
   dot?: string;
 }) {
   return (
@@ -200,4 +200,4 @@ export function ddMM(ymd: string | null) {
   return ymd ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}` : "—";
 }
 
-export const FREQUENCIA: Record<string, string> = { SEMANAL: "Semanal", QUINZENAL: "Quinzenal", MENSAL: "Mensal" };
+export const FREQUENCIA: Record<string, string> = { SEMANAL: "Semanal", QUINZENAL: "Quinzenal", MENSAL: "Mensal", OUTRA: "Outro plano" };

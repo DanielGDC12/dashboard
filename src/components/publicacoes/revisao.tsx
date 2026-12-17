@@ -193,7 +193,7 @@ export function AssinaturasImpactadas({ r, filtro }: { r: Revisao; filtro: Filtr
     <Card
       id="assinaturas"
       titulo="Assinaturas impactadas"
-      subtitulo="Avise cada cliente antes de publicar"
+      subtitulo="Só consulta: ajustes nas assinaturas são feitos na VTEX"
       acao={
         <EmBreveButton variant="escuro-outline">
           <DownloadIcon />
@@ -216,7 +216,7 @@ export function AssinaturasImpactadas({ r, filtro }: { r: Revisao; filtro: Filtr
             <table className="w-full min-w-[520px] border-separate border-spacing-0 text-left">
               <thead>
                 <tr>
-                  {["Assinatura", "Cliente · Endereço", "Dia", "Próxima"].map((c) => (
+                  {["Assinatura", "Rua · CEP", "Dia", "Próxima"].map((c) => (
                     <th
                       key={c}
                       scope="col"
@@ -235,8 +235,7 @@ export function AssinaturasImpactadas({ r, filtro }: { r: Revisao; filtro: Filtr
                       <p className="text-[13px] leading-[18.9px] text-texto-secundario">{FREQUENCIA[a.frequencia] ?? a.frequencia}</p>
                     </td>
                     <td className="border-b border-[#EFEFEF] px-3 py-[11px] align-middle text-[14px] leading-[20.3px]">
-                      <p className="font-bold text-grafite">{a.cliente}</p>
-                      <p className="text-texto-secundario">{a.endereco}</p>
+                      <p className="text-grafite">{a.rua}</p>
                       <p className="font-mono text-[12.5px] font-medium leading-[18.1px] text-texto-secundario">{formatCep(a.cep)}</p>
                     </td>
                     <td className="border-b border-[#EFEFEF] px-3 align-middle text-[14px] leading-[20.3px]">

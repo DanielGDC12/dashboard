@@ -45,6 +45,30 @@ export function tabelasDoCep(cep: string): string[] {
   }).map((f) => f.tabela);
 }
 
+/**
+ * Faixa de CEP das tabelas de frete da VTEX que contém o CEP (a mais estreita,
+ * se houver mais de uma). É a "região" de uma assinatura cujo CEP não bate com
+ * nenhuma rua do cadastro.
+ */
+export function faixaDoCep(cep: string): { inicio: string; fim: string } | null {
+  const n = Number(cep.replace(/\D/g, ""));
+  if (!Number.isFinite(n)) return null;
+  let melhor: [number, number] | null = null;
+  for (const f of FAIXAS) {
+    const i = ate(f.inicios, n);
+    if (i < 0 || n > f.fins[i]) continue;
+    if (!melhor || f.fins[i] - f.inicios[i] < melhor[1] - melhor[0]) melhor = [f.inicios[i], f.fins[i]];
+  }
+  if (!melhor) return null;
+  const cep8 = (x: number) => formatCep(String(x).padStart(8, "0"));
+  return { inicio: cep8(melhor[0]), fim: cep8(melhor[1]) };
+}
+
+/** Município do CEP-5 no CNEFE da Grande SP (null fora da RMSP). */
+export function municipioDoCep(cep: string): string | null {
+  return CEPS[cep.replace(/\D/g, "").slice(0, 5)]?.m ?? null;
+}
+
 export function temEntregaVtex(cep: string) {
   return tabelasDoCep(cep).length > 0;
 }

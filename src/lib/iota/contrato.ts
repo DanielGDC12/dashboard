@@ -16,7 +16,6 @@ export const SCHEMA_VERSION = "1.0"; // A CONFIRMAR
 
 export const TIPO_EVENTO = {
   frete: "PUBLICACAO_FRETE", // A CONFIRMAR
-  assinaturas: "ATUALIZACAO_ASSINATURAS", // A CONFIRMAR
 } as const;
 
 /** Ação no contrato. O DER usa ATIVAR | INATIVAR | DIAS. */
@@ -113,78 +112,6 @@ export const freteRequestSchema = z.object({
   alteracoes: z.array(alteracaoFreteSchema),
 });
 export type FreteRequest = z.infer<typeof freteRequestSchema>;
-
-// -----------------------------------------------------------------------------
-// POST /subscription/update — Atualiza registro de assinaturas (em lotes)
-// -----------------------------------------------------------------------------
-const estadoAssinatura = z.object({
-  dias_entrega: diasEntrega,
-  dia_assinatura: z.string().nullable(),
-  proxima_entrega: z.string().nullable(), // YYYY-MM-DD
-});
-
-export const assinaturaIotaSchema = z.object({
-  seq: z.number().int(),
-  assinatura_id: z.string(),
-  vtex_subscription_id: z.string(),
-  cliente: z.object({ id: z.string(), email: z.string().nullable() }),
-  endereco: z.object({
-    cep: z.string(),
-    rua: z.string(),
-    numero: z.string().nullable(),
-    bairro: z.string(),
-    cidade: z.string(),
-    cidade_ibge: z.string(),
-    uf: z.string(),
-  }),
-  origem_regra: z.object({
-    item_id: z.string().nullable(),
-    acao: z.string().nullable(),
-    nivel_resolvido: z.string().nullable(),
-    alvo_id: z.number().nullable(),
-  }),
-  tipo_mudanca: z.string(), // PULA | DUPLICA | MUDA_DIA (A CONFIRMAR)
-  antes: estadoAssinatura,
-  depois: estadoAssinatura,
-  aviso: z.object({
-    status: z.string(), // PENDENTE | AVISADO | ACEITO
-    canal: z.string().nullable(), // A CONFIRMAR
-    enviado_em: z.string().nullable(),
-    prazo_minimo_dias: z.number().int(),
-  }),
-  aceite: z.object({
-    status: z.string(),
-    aceito_em: z.string().nullable(),
-  }),
-  acao_vtex: z.object({
-    operacao: z.string(), // A CONFIRMAR
-    campos: z.object({
-      purchaseDay: z.string().nullable(),
-      nextPurchaseDate: z.string().nullable(),
-    }),
-  }),
-});
-export type AssinaturaIota = z.infer<typeof assinaturaIotaSchema>;
-
-export const assinaturasRequestSchema = z.object({
-  schema_version: z.string(),
-  tipo_evento: z.string(),
-  lote: z.object({
-    lote_id: z.string(),
-    chave_idempotencia: z.string(),
-    publicacao_id: z.string(),
-    analise_impacto_id: z.string(),
-    ambiente: z.enum(AMBIENTE),
-    modo: z.enum(MODO),
-    pagina: z.number().int(),
-    total_paginas: z.number().int(),
-    total_no_lote: z.number().int(),
-    total_na_publicacao: z.number().int(),
-    callback_url: z.string().nullable(),
-  }),
-  assinaturas: z.array(assinaturaIotaSchema),
-});
-export type AssinaturasRequest = z.infer<typeof assinaturasRequestSchema>;
 
 // -----------------------------------------------------------------------------
 // Respostas

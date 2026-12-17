@@ -30,8 +30,7 @@ import {
  *                           o item é apagado.
  *  - rascunho_alteracao   = log de cada edição (quem, quando, de → para).
  *  - analise_impacto      = recalculada a cada edição/desfazer (a anterior é
- *                           apagada; o status_aviso de quem já foi avisado é mantido
- *                           quando o impacto não muda).
+ *                           apagada). Só informativa: o painel não altera assinaturas.
  *
  * Lê e grava com a sessão do usuário (RLS da whitelist). Sem transação: quando
  * houver dados reais, mover para uma RPC.
@@ -175,16 +174,16 @@ export async function cidadesDosItens(supabase: SupabaseClient, itens: Pick<Item
 
 async function assinaturasAtivas(supabase: SupabaseClient, cidadeIds: number[]): Promise<AssinaturaBase[]> {
   if (!cidadeIds.length) return [];
-  const rows = await selectTodos<{ id: number; dia_entrega: number | null; endereco: { rua_id: number } | null }>((de, ate) =>
+  const rows = await selectTodos<{ id: number; dia_entrega: number | null; rua_id: number | null }>((de, ate) =>
     supabase
       .from("assinatura")
-      .select("id, dia_entrega, endereco!inner(rua_id, rua!inner(bairro!inner(cidade_id)))")
+      .select("id, dia_entrega, rua_id, rua!inner(bairro!inner(cidade_id))")
       .eq("status", "ATIVA")
-      .in("endereco.rua.bairro.cidade_id", cidadeIds)
+      .in("rua.bairro.cidade_id", cidadeIds)
       .order("id")
       .range(de, ate),
   );
-  return rows.filter((r) => r.endereco).map((r) => ({ id: r.id, rua_id: r.endereco!.rua_id, dia_entrega: r.dia_entrega }));
+  return rows.filter((r) => r.rua_id != null).map((r) => ({ id: r.id, rua_id: r.rua_id!, dia_entrega: r.dia_entrega }));
 }
 
 // -----------------------------------------------------------------------------
@@ -297,22 +296,8 @@ export async function recalcularAnalise(supabase: SupabaseClient, publicacaoId: 
   const cidadeIds = await cidadesDosItens(supabase, lista);
   const impactos = lista.length ? await simularImpacto(supabase, lista, cidadeIds) : [];
 
-  // Avisos já dados continuam valendo se o impacto da assinatura não mudou
   const { data: anteriores } = await supabase.from("analise_impacto").select("id").eq("publicacao_id", publicacaoId);
   const anterioresIds = (anteriores ?? []).map((a) => a.id as number);
-  const avisos = new Map<number, { tipo: string; dia_novo: number | null; status_aviso: string }>();
-  if (anterioresIds.length) {
-    const rows = await selectTodos<{ assinatura_id: number; tipo: string; dia_novo: number | null; status_aviso: string }>((de, ate) =>
-      supabase
-        .from("impacto_assinatura")
-        .select("assinatura_id, tipo, dia_novo, status_aviso")
-        .in("analise_id", anterioresIds)
-        .neq("status_aviso", "PENDENTE")
-        .order("id")
-        .range(de, ate),
-    );
-    for (const r of rows) avisos.set(r.assinatura_id, r);
-  }
 
   const resumo = resumoImpacto(impactos);
   const { data: analise, error: e2 } = await supabase
@@ -327,18 +312,13 @@ export async function recalcularAnalise(supabase: SupabaseClient, publicacaoId: 
     .single();
   if (e2 || !analise) throw new Error(e2?.message ?? "Não foi possível gravar a análise de impacto.");
 
-  const linhas = impactos.map((i: Impacto) => {
-    const antigo = avisos.get(i.assinatura_id);
-    const mantem = antigo && antigo.tipo === i.tipo && antigo.dia_novo === i.dia_novo;
-    return {
-      analise_id: analise.id,
-      assinatura_id: i.assinatura_id,
-      tipo: i.tipo,
-      dia_anterior: i.dia_anterior,
-      dia_novo: i.dia_novo,
-      status_aviso: mantem ? antigo.status_aviso : "PENDENTE",
-    };
-  });
+  const linhas = impactos.map((i: Impacto) => ({
+    analise_id: analise.id,
+    assinatura_id: i.assinatura_id,
+    tipo: i.tipo,
+    dia_anterior: i.dia_anterior,
+    dia_novo: i.dia_novo,
+  }));
   for (let k = 0; k < linhas.length; k += 500) {
     const { error: e3 } = await supabase.from("impacto_assinatura").insert(linhas.slice(k, k + 500));
     if (e3) {

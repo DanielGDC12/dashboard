@@ -3,6 +3,7 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth/dal";
 import { pct, slugify, statusFrom, type AreaStatus } from "./status";
+import { ciclosNaSemana, type CicloBase } from "@/lib/assinaturas/ciclos";
 
 /*
  * Camada de dados do Território (DER Iota.Hub, Supabase).
@@ -140,11 +141,8 @@ export type RegraRow = {
   bairro_id: number | null;
   regra_entrega_dia: { dia_semana: number }[];
 };
-type EndRef = { rua_id: number } | { rua_id: number }[] | null;
-export type AssinaturaRow = { endereco: EndRef };
-export type PedidoRow = { data_entrega_prevista: string; assinatura: { endereco: EndRef } | { endereco: EndRef }[] | null };
-
-const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
+/** Assinatura ativa: só rua, plano e ciclos (sem dados pessoais nem pedidos). */
+export type AssinaturaRow = CicloBase & { rua_id: number | null };
 
 const novaEntrega = (): Entregas => ({ total: 0, porDia: [0, 0, 0, 0, 0, 0, 0] });
 function somaEntregas(alvo: Entregas, e: Entregas) {
@@ -160,7 +158,6 @@ export type TerritorioRows = {
   ruas: RuaRow[];
   regras: RegraRow[];
   assinaturas: AssinaturaRow[];
-  pedidos: PedidoRow[];
 };
 
 /**
@@ -171,9 +168,9 @@ export const getTerritorio = cache(async (): Promise<Territorio> => {
   await requireUser();
   const supabase = await createClient();
   const semana = semanaAtual();
-  const { hoje, inicio, fim } = semana;
+  const { hoje } = semana;
 
-  const [estados, cidades, zonas, bairros, ruas, regras, assinaturas, pedidos] = await Promise.all([
+  const [estados, cidades, zonas, bairros, ruas, regras, assinaturas] = await Promise.all([
     fetchAll<EstadoRow>("estado", (a, b) =>
       supabase.from("estado").select("id, nome, sigla, status").order("nome").range(a, b),
     ),
@@ -201,42 +198,39 @@ export const getTerritorio = cache(async (): Promise<Territorio> => {
         .range(a, b),
     ),
     fetchAll<AssinaturaRow>("assinatura", (a, b) =>
-      supabase.from("assinatura").select("endereco(rua_id)").eq("status", "ATIVA").range(a, b),
-    ),
-    fetchAll<PedidoRow>("pedido_ciclo", (a, b) =>
       supabase
-        .from("pedido_ciclo")
-        .select("data_entrega_prevista, assinatura(endereco(rua_id))")
-        .gte("data_entrega_prevista", inicio)
-        .lte("data_entrega_prevista", fim)
-        .neq("status", "CANCELADO")
+        .from("assinatura")
+        .select("rua_id, periodicidade, intervalo, proximo_ciclo, ultimo_ciclo, pula_proximo")
+        .eq("status", "ATIVA")
+        .not("rua_id", "is", null)
+        .order("id")
         .range(a, b),
     ),
   ]);
 
 
-  return montarTerritorio({ estados, cidades, zonas, bairros, ruas, regras, assinaturas, pedidos }, semana);
+  return montarTerritorio({ estados, cidades, zonas, bairros, ruas, regras, assinaturas }, semana);
 });
 
 /** Agregação pura (sem I/O): linhas do banco → árvore Brasil › Estado › Cidade › Bairro › Rua. */
 export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string; fim: string }): Territorio {
-  const { estados, cidades, zonas, bairros, ruas, regras, assinaturas, pedidos } = rows;
+  const { estados, cidades, zonas, bairros, ruas, regras, assinaturas } = rows;
   const { inicio, fim } = semana;
 
   // ---- contagens por rua
   const assinantesPorRua = new Map<number, number>();
-  for (const a of assinaturas) {
-    const ruaId = one(a.endereco)?.rua_id;
-    if (ruaId != null) assinantesPorRua.set(ruaId, (assinantesPorRua.get(ruaId) ?? 0) + 1);
-  }
   const entregasPorRua = new Map<number, Entregas>();
-  for (const p of pedidos) {
-    const ruaId = one(one(p.assinatura)?.endereco ?? null)?.rua_id;
+  for (const a of assinaturas) {
+    const ruaId = a.rua_id;
     if (ruaId == null) continue;
-    const e = entregasPorRua.get(ruaId) ?? novaEntrega();
-    e.total += 1;
-    e.porDia[diaIso(p.data_entrega_prevista) - 1] += 1;
-    entregasPorRua.set(ruaId, e);
+    assinantesPorRua.set(ruaId, (assinantesPorRua.get(ruaId) ?? 0) + 1);
+    // Entregas da semana = ciclos previstos pela frequência do plano
+    for (const data of ciclosNaSemana(a, inicio, fim)) {
+      const e = entregasPorRua.get(ruaId) ?? novaEntrega();
+      e.total += 1;
+      e.porDia[diaIso(data) - 1] += 1;
+      entregasPorRua.set(ruaId, e);
+    }
   }
 
   // ---- regras vigentes (dias) por cidade e bairro

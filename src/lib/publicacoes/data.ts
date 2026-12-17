@@ -62,15 +62,16 @@ type ImpactoRow = {
   tipo: TipoImpacto;
   dia_anterior: number | null;
   dia_novo: number | null;
-  status_aviso: "PENDENTE" | "AVISADO" | "ACEITO";
   assinatura: {
     id: number;
     vtex_subscription_id: string;
     frequencia: string;
+    plano_id: string | null;
     dia_entrega: number | null;
     proximo_ciclo: string | null;
-    cliente: { nome: string; email: string | null } | null;
-    endereco: { cep: string; numero: string | null; rua_id: number } | null;
+    ultimo_ciclo: string | null;
+    cep: string | null;
+    rua_id: number | null;
   } | null;
 };
 
@@ -130,7 +131,7 @@ async function carregarImpactos(supabase: SupabaseClient, analiseId: number) {
     supabase
       .from("impacto_assinatura")
       .select(
-        "id, tipo, dia_anterior, dia_novo, status_aviso, assinatura(id, vtex_subscription_id, frequencia, dia_entrega, proximo_ciclo, cliente(nome, email), endereco(cep, numero, rua_id))",
+        "id, tipo, dia_anterior, dia_novo, assinatura(id, vtex_subscription_id, frequencia, plano_id, dia_entrega, proximo_ciclo, ultimo_ciclo, cep, rua_id)",
       )
       .eq("analise_id", analiseId)
       .order("id")
@@ -142,7 +143,7 @@ async function carregarImpactos(supabase: SupabaseClient, analiseId: number) {
 function atribuirImpactos(geo: Geografia, itens: ItemRow[], views: ItemView[], impactos: ImpactoRow[]) {
   const porId = new Map(views.map((v) => [v.id, v]));
   for (const imp of impactos) {
-    const rua = imp.assinatura?.endereco ? geo.ruas.get(imp.assinatura.endereco.rua_id) : undefined;
+    const rua = imp.assinatura?.rua_id ? geo.ruas.get(imp.assinatura.rua_id) : undefined;
     const cidadeId = rua ? geo.bairros.get(rua.bairro_id)?.cidade_id : undefined;
     const origem = origemDaRegra(itens, rua, cidadeId);
     const v = origem ? porId.get(origem.id) : undefined;
@@ -160,15 +161,16 @@ export type AssinaturaView = {
   id: number;
   codigo: string;
   frequencia: string;
-  cliente: string;
-  endereco: string;
+  plano: string | null;
+  /** rua do nosso cadastro (pelo CEP); sem número nem complemento */
+  rua: string;
   cep: string;
   tipo: TipoImpacto;
   diaAntes: number | null;
   diaNovo: number | null;
   /** próxima entrega no dia novo (a partir de hoje) */
   proxima: string | null;
-  /** perdem entrega: última entrega prevista */
+  /** perdem entrega: último ciclo na VTEX */
   ultima: string | null;
 };
 
@@ -195,7 +197,7 @@ export async function getRevisao(opts: { filtro: FiltroAssinatura; pagina: numbe
 
   const { publicacao, itens, analise } = await carregarPublicacao(supabase, rev.id);
   const impactos = analise ? await carregarImpactos(supabase, analise.id) : [];
-  const ruaIdsImpacto = [...new Set(impactos.map((i) => i.assinatura?.endereco?.rua_id).filter((x): x is number => !!x))];
+  const ruaIdsImpacto = [...new Set(impactos.map((i) => i.assinatura?.rua_id).filter((x): x is number => !!x))];
   const geo = await carregarGeografia(supabase, itens, ruaIdsImpacto);
   const diasRua = await diasEfetivosRuas(supabase, itens.filter((i) => i.entidade_tipo === "RUA").map((i) => i.entidade_id));
   const views = descreverItens(geo, itens, diasRua);
@@ -210,9 +212,9 @@ export async function getRevisao(opts: { filtro: FiltroAssinatura; pagina: numbe
     const ativas = await selectTodos<{ dia_entrega: number | null }>((de, ate) =>
       supabase
         .from("assinatura")
-        .select("dia_entrega, endereco!inner(rua!inner(bairro!inner(cidade_id)))")
+        .select("dia_entrega, rua!inner(bairro!inner(cidade_id))")
         .eq("status", "ATIVA")
-        .in("endereco.rua.bairro.cidade_id", cidadeIds)
+        .in("rua.bairro.cidade_id", cidadeIds)
         .order("id")
         .range(de, ate),
     );
@@ -226,44 +228,24 @@ export async function getRevisao(opts: { filtro: FiltroAssinatura; pagina: numbe
     if ((imp.tipo === "MUDA_DIA" || imp.tipo === "DUPLICA") && imp.dia_novo) depois[imp.dia_novo - 1] += 1;
   }
 
-  // Última entrega prevista de quem perde entrega
-  const pulaIds = impactos.filter((i) => i.tipo === "PULA" && i.assinatura).map((i) => i.assinatura!.id);
-  const ultima = new Map<number, string>();
-  if (pulaIds.length) {
-    const pedidos = await selectTodos<{ assinatura_id: number; data_entrega_prevista: string | null }>((de, ate) =>
-      supabase
-        .from("pedido_ciclo")
-        .select("assinatura_id, data_entrega_prevista")
-        .in("assinatura_id", pulaIds)
-        .neq("status", "CANCELADO")
-        .order("id")
-        .range(de, ate),
-    );
-    for (const p of pedidos) {
-      if (!p.data_entrega_prevista) continue;
-      const atual = ultima.get(p.assinatura_id);
-      if (!atual || p.data_entrega_prevista > atual) ultima.set(p.assinatura_id, p.data_entrega_prevista);
-    }
-  }
-
   const hoje = hojeSP();
   const todas: AssinaturaView[] = impactos
     .filter((i) => i.assinatura)
     .map((i) => {
       const a = i.assinatura!;
-      const rua = a.endereco ? geo.ruas.get(a.endereco.rua_id) : undefined;
+      const rua = a.rua_id ? geo.ruas.get(a.rua_id) : undefined;
       return {
         id: a.id,
         codigo: a.vtex_subscription_id,
         frequencia: a.frequencia,
-        cliente: a.cliente?.nome ?? "—",
-        endereco: [rua?.logradouro, a.endereco?.numero].filter(Boolean).join(", "),
-        cep: a.endereco?.cep ?? "",
+        plano: a.plano_id,
+        rua: rua?.logradouro ?? "—",
+        cep: a.cep ?? "",
         tipo: i.tipo,
         diaAntes: i.dia_anterior ?? a.dia_entrega,
         diaNovo: i.dia_novo,
         proxima: proximaData(hoje, i.dia_novo),
-        ultima: ultima.get(a.id) ?? null,
+        ultima: a.ultimo_ciclo,
       };
     });
   const filtro = opts.filtro;
@@ -333,7 +315,6 @@ export type PublicacaoCard = {
   erro: string | null;
   itensErro: number;
   assinaturas: number | null;
-  avisados: boolean | null;
   protocolos: string[];
   tentativas: number;
 };
@@ -395,7 +376,7 @@ export const listPublicacoes = cache(async () => {
   await requireUser();
   const supabase = await createClient();
 
-  const [pubs, itens, analises, pendentes, envios] = await Promise.all([
+  const [pubs, itens, analises, envios] = await Promise.all([
     selectTodos<{ id: number; autor_email: string; publicacao_origem_id: number | null; status: StatusPub; tipo: string; total_itens: number; criado_em: string; publicado_em: string | null }>(
       (de, ate) =>
         supabase
@@ -410,16 +391,12 @@ export const listPublicacoes = cache(async () => {
     selectTodos<{ id: number; publicacao_id: number; qtd_assinaturas: number; gerada_em: string }>((de, ate) =>
       supabase.from("analise_impacto").select("id, publicacao_id, qtd_assinaturas, gerada_em").order("gerada_em").range(de, ate),
     ),
-    selectTodos<{ analise_id: number }>((de, ate) =>
-      supabase.from("impacto_assinatura").select("analise_id").eq("status_aviso", "PENDENTE").order("id").range(de, ate),
-    ),
     selectTodos<EnvioRow>((de, ate) => supabase.from("publicacao_envio").select(ENVIO_COLS).order("enviado_em").range(de, ate)),
   ]);
 
   const cidadeDe = await cidadesDosItens(supabase, itens);
   const ultimaAnalise = new Map<number, { id: number; qtd_assinaturas: number }>();
   for (const a of analises) ultimaAnalise.set(a.publicacao_id, a);
-  const comPendente = new Set(pendentes.map((p) => p.analise_id));
 
   const cards: PublicacaoCard[] = pubs.map((p) => {
     const its = itens.filter((i) => i.publicacao_id === p.id).map((i) => ({ ...i, cidade: cidadeDe(i) }));
@@ -440,7 +417,6 @@ export const listPublicacoes = cache(async () => {
       erro: p.status === "ERRO" ? (ultimoComErro?.erro ?? null) : null,
       itensErro: its.filter((i) => i.status_item === "ERRO").length,
       assinaturas: analise ? analise.qtd_assinaturas : null,
-      avisados: analise ? (analise.qtd_assinaturas > 0 ? !comPendente.has(analise.id) : null) : null,
       protocolos: [...new Set(ens.map((e) => e.response_body?.protocolo).filter((x): x is string => !!x))],
       tentativas: new Set(ens.map((e) => e.tentativa)).size,
     };

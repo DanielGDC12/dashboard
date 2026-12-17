@@ -5,7 +5,7 @@ import { fmt, plural, searchKey } from "@/lib/territorio/status";
 import { ROLE_LABEL } from "@/components/painel/header";
 import { SearchIcon } from "@/components/territorio/icons";
 import { CadeadoIcon, InfoIcon } from "@/components/publicacoes/icons";
-import { AvisoTag, BadgesVersao } from "@/components/publicacoes/status";
+import { BadgesVersao, ImpactoAssinaturasTag } from "@/components/publicacoes/status";
 import { Card, ChipLink, DOT, StatusPubBadge, Tag, quando } from "@/components/publicacoes/ui";
 import type { UserRole } from "@/lib/auth/whitelist";
 
@@ -197,7 +197,7 @@ function VersaoCard({ c }: { c: PublicacaoCard }) {
     <article className={`flex flex-col rounded-[10px] border bg-white px-5 pb-5 pt-[18px] ${c.status === "ERRO" ? "border-[#F3B4BD]" : "border-borda"}`}>
       <div className="flex flex-wrap gap-1.5">
         <BadgesVersao status={c.status} regioes={c.regioes} />
-        <AvisoTag card={c} />
+        <ImpactoAssinaturasTag card={c} />
       </div>
       <h2 className="mt-[11px] text-[22px] font-bold leading-[31.9px] text-grafite">v{c.id}</h2>
       <p className="text-[14px] leading-[20.3px] text-texto-secundario">
