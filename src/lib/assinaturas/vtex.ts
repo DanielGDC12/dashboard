@@ -34,6 +34,23 @@ type Config = ReturnType<typeof vtexConfig>;
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Corpo de uma resposta 2xx. Vazio = null: o Master Data responde 200 sem corpo
+ * para documento que não existe mais (visto em 18/12/2026 no AD). JSON inválido
+ * lança sem nova tentativa (a resposta não muda) e sem o corpo na mensagem.
+ */
+function lerCorpo<T>(texto: string, path: string): T | null {
+  if (!texto.trim()) return null;
+  try {
+    return JSON.parse(texto) as T;
+  } catch {
+    throw new Error(`VTEX devolveu uma resposta que não é JSON em ${path}.`);
+  }
+}
+
+/** Erros que devem parar a sincronização (credencial), não só pular o item. */
+const ehRecusa = (err: unknown) => (err as Error)?.message?.startsWith("VTEX recusou");
+
 /** GET com até 4 tentativas em 429/5xx/timeout. Lança com mensagem curta (sem corpo da resposta). */
 async function getVtex<T>(cfg: Config, path: string, params: Record<string, string>, headers: Record<string, string> = {}): Promise<{ status: number; body: T | null; total: number | null }> {
   const url = new URL(path, cfg.baseUrl);
@@ -56,7 +73,7 @@ async function getVtex<T>(cfg: Config, path: string, params: Record<string, stri
       if (res.status === 404) return { status: 404, body: null, total: null };
       if (res.ok) {
         const total = Number.parseInt(res.headers.get("x-total-count") ?? "", 10);
-        return { status: res.status, body: (await res.json()) as T, total: Number.isFinite(total) ? total : null };
+        return { status: res.status, body: lerCorpo<T>(await res.text(), path), total: Number.isFinite(total) ? total : null };
       }
       if (res.status === 401 || res.status === 403) {
         throw new Error(`VTEX recusou a app key (${res.status}) em ${path}. Confira o papel no License Manager.`);
@@ -132,9 +149,17 @@ export async function cepsDosEnderecos(cfg: Config, addressIds: string[]): Promi
     for (const chave of [doc.addressName, doc.id]) if (chave && ids.includes(chave)) ceps.set(chave, doc.postalCode ?? null);
   }
 
+  // Endereço apagado ou ilegível no Master Data: fica sem CEP ("Sem CEP" na aba),
+  // não derruba a cópia. Só a recusa da app key (401/403) interrompe.
   for (const id of ids.filter((x) => !ceps.has(x))) {
-    const { body: doc } = await getVtex<DocEndereco>(cfg, `/api/dataentities/AD/documents/${id}`, { _fields: "postalCode" });
-    ceps.set(id, doc?.postalCode ?? null);
+    try {
+      const { body: doc } = await getVtex<DocEndereco>(cfg, `/api/dataentities/AD/documents/${id}`, { _fields: "postalCode" });
+      ceps.set(id, doc?.postalCode ?? null);
+    } catch (err) {
+      if (ehRecusa(err)) throw err;
+      console.warn("[assinaturas] CEP não lido no Master Data AD:", (err as Error).message);
+      ceps.set(id, null);
+    }
   }
   return ceps;
 }
