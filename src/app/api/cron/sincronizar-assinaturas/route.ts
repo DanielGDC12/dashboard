@@ -1,9 +1,12 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { abrirSincronizacao, executarEtapa, marcarFalha } from "@/lib/assinaturas/sincronizar";
+import { sincronizarPoliticas } from "@/lib/frete/sincronizar-politicas";
 
 /*
  * Cron diário da Vercel (vercel.json, 09:00 UTC = 06:00 em São Paulo; no plano
- * Hobby roda em algum momento dentro dessa hora) → cópia das assinaturas.
+ * Hobby roda em algum momento dentro dessa hora) → cópia das assinaturas e, na
+ * primeira etapa, leitura das políticas de envio (janela e dia de cada
+ * tabela_frete). Uma falha nas políticas não para as assinaturas.
  *
  * Responde 202 na hora e roda uma etapa em segundo plano (after) por até
  * ETAPA_MS. Se a cópia não terminou, chama esta mesma rota com ?continuar=<id>.
@@ -24,6 +27,15 @@ export async function GET(request: NextRequest) {
 
   const comeco = Date.now();
   const n = Number.parseInt(request.nextUrl.searchParams.get("continuar") ?? "", 10);
+  if (!Number.isFinite(n)) {
+    after(async () => {
+      try {
+        console.info("[politicas] sincronização", JSON.stringify(await sincronizarPoliticas()));
+      } catch (err) {
+        console.error("[politicas] sincronização", (err as Error).message.slice(0, 500));
+      }
+    });
+  }
   const aberta = await abrirSincronizacao({ tipo: "AUTOMATICA", continuar: Number.isFinite(n) ? n : null });
   if (!aberta.ok) return NextResponse.json(aberta, { status: 409 });
 

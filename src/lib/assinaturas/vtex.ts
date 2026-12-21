@@ -6,6 +6,8 @@ import "server-only";
  * App key com o mínimo (License Manager, papel próprio):
  *  - Subscriptions › Subscription view only  → GET /api/rns/pub/subscriptions
  *  - Dynamic Storage › Read only documents   → Master Data AD (só postalCode)
+ *  - Logistics › Logistics access › Logistics viewer → políticas de envio
+ *    (src/lib/frete/sincronizar-politicas.ts)
  *
  * Nada aqui grava ou loga o corpo das respostas: quem consome passa tudo pela
  * projeção (projecao.ts) e descarta o resto.
@@ -30,7 +32,7 @@ export function vtexConfig() {
   };
 }
 
-type Config = ReturnType<typeof vtexConfig>;
+export type Config = ReturnType<typeof vtexConfig>;
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -52,7 +54,7 @@ function lerCorpo<T>(texto: string, path: string): T | null {
 const ehRecusa = (err: unknown) => (err as Error)?.message?.startsWith("VTEX recusou");
 
 /** GET com até 4 tentativas em 429/5xx/timeout. Lança com mensagem curta (sem corpo da resposta). */
-async function getVtex<T>(cfg: Config, path: string, params: Record<string, string>, headers: Record<string, string> = {}): Promise<{ status: number; body: T | null; total: number | null }> {
+export async function getVtex<T>(cfg: Config, path: string, params: Record<string, string>, headers: Record<string, string> = {}): Promise<{ status: number; body: T | null; total: number | null }> {
   const url = new URL(path, cfg.baseUrl);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
