@@ -4,14 +4,16 @@ import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth/dal";
 import { pct, slugify, statusFrom, type AreaStatus } from "./status";
 import { ciclosNaSemana, type CicloBase } from "@/lib/assinaturas/ciclos";
+import type { PoliticaArea } from "./frete";
 
 /*
  * Camada de dados do Território (DER Iota.Hub, Supabase).
  *
- * Lê tudo com a sessão do usuário (RLS: public.is_allowed_user()) e agrega em
- * TypeScript. Com os volumes do seed (348 ruas, 524 assinaturas) é o caminho
- * mais simples; quando chegarem os dados reais, as agregações devem virar
- * views/RPC no banco (as funções públicas daqui ficam iguais).
+ * Lê com a sessão do usuário (RLS: public.is_allowed_user()). Com o território
+ * real (~123 mil ruas, migration 20261222120000), as contagens vêm agregadas
+ * por bairro do banco (RPC territorio_bairros) e as ruas só são lidas na página
+ * do bairro (RPC territorio_ruas). As entregas da semana continuam em TS, a
+ * partir dos ciclos das assinaturas ativas.
  */
 
 export type Entregas = {
@@ -31,6 +33,8 @@ type Agregado = {
   liberadas: number;
   ruasTotal: number;
   assinantes: number;
+  /** assinaturas ativas com dia fora dos dias da rua (liberada) */
+  diaFora: number;
   entregas: Entregas;
   href: string;
 };
@@ -44,6 +48,13 @@ export type RuaNode = {
   /** dias vêm de regra própria da rua (nivel_origem = RUA) */
   propria: boolean;
   assinantes: number;
+  diaFora: number;
+  /** dias de entrega do CEP nas políticas ativas da VTEX (da UF da rua) */
+  vtexDias: number[];
+  /** logradouros do CNEFE no CEP (o nome é o que tem mais endereços) */
+  logradouros: number;
+  /** ponto médio do CEP (CNEFE): [lng, lat] */
+  ponto: [number, number] | null;
 };
 
 export type BairroNode = Agregado & {
@@ -52,6 +63,7 @@ export type BairroNode = Agregado & {
   dias: number[];
   /** de onde vêm os dias do bairro */
   diasOrigem: "BAIRRO" | "CIDADE" | null;
+  /** só preenchido por getBairro (as ruas não vêm na árvore) */
   ruas: RuaNode[];
   ruasPropria: number;
 };
@@ -109,14 +121,14 @@ export function semanaAtual() {
 // ---------------------------------------------------------------------------
 const PAGE = 1000;
 
-type PageResult<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
+type PageResult = PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>;
 
-async function fetchAll<T>(label: string, page: (from: number, to: number) => PageResult<T>) {
+async function fetchAll<T>(label: string, page: (from: number, to: number) => PageResult) {
   const out: T[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await page(from, from + PAGE - 1);
     if (error) throw new Error(`[territorio] ${label}: ${error.message}`);
-    out.push(...(data ?? []));
+    out.push(...((data ?? []) as T[]));
     if (!data || data.length < PAGE) return out;
   }
 }
@@ -124,16 +136,33 @@ async function fetchAll<T>(label: string, page: (from: number, to: number) => Pa
 export type EstadoRow = { id: number; nome: string; sigla: string; status: "ATIVO" | "INATIVO" };
 export type CidadeRow = { id: number; estado_id: number; nome: string; codigo_ibge: string; status: "ATIVO" | "INATIVO" };
 export type ZonaRow = { id: number; cidade_id: number; nome: string };
-export type BairroRow = { id: number; cidade_id: number; zona_id: number | null; nome: string; status: "ATIVO" | "INATIVO" };
-export type RuaRow = {
-  rua_id: number;
+/** Uma linha por bairro (RPC territorio_bairros). */
+export type BairroAgregadoRow = {
   bairro_id: number;
   cidade_id: number;
+  zona_id: number | null;
+  nome: string;
+  status: "ATIVO" | "INATIVO";
+  ruas: number;
+  liberadas: number;
+  ruas_propria: number;
+  assinantes: number;
+  dia_fora: number;
+};
+/** RPC territorio_ruas */
+export type RuaRow = {
+  rua_id: number;
   logradouro: string;
   cep: string;
+  logradouros: number | null;
   nivel_origem: "CIDADE" | "BAIRRO" | "RUA" | null;
   dias: number[] | null;
   ativa_efetiva: boolean;
+  vtex_dias: number[] | null;
+  assinantes: number;
+  dia_fora: number;
+  latitude: number | string | null;
+  longitude: number | string | null;
 };
 export type RegraRow = {
   nivel: "CIDADE" | "BAIRRO" | "RUA";
@@ -141,8 +170,8 @@ export type RegraRow = {
   bairro_id: number | null;
   regra_entrega_dia: { dia_semana: number }[];
 };
-/** Assinatura ativa: só rua, plano e ciclos (sem dados pessoais nem pedidos). */
-export type AssinaturaRow = CicloBase & { rua_id: number | null };
+/** Assinatura ativa: só o bairro da rua, plano e ciclos (sem dados pessoais nem pedidos). */
+export type AssinaturaRow = CicloBase & { rua_id: number | null; rua: { bairro_id: number } | null };
 
 const novaEntrega = (): Entregas => ({ total: 0, porDia: [0, 0, 0, 0, 0, 0, 0] });
 function somaEntregas(alvo: Entregas, e: Entregas) {
@@ -154,8 +183,7 @@ export type TerritorioRows = {
   estados: EstadoRow[];
   cidades: CidadeRow[];
   zonas: ZonaRow[];
-  bairros: BairroRow[];
-  ruas: RuaRow[];
+  bairros: BairroAgregadoRow[];
   regras: RegraRow[];
   assinaturas: AssinaturaRow[];
 };
@@ -170,7 +198,7 @@ export const getTerritorio = cache(async (): Promise<Territorio> => {
   const semana = semanaAtual();
   const { hoje } = semana;
 
-  const [estados, cidades, zonas, bairros, ruas, regras, assinaturas] = await Promise.all([
+  const [estados, cidades, zonas, bairros, regras, assinaturas] = await Promise.all([
     fetchAll<EstadoRow>("estado", (a, b) =>
       supabase.from("estado").select("id, nome, sigla, status").order("nome").range(a, b),
     ),
@@ -178,16 +206,7 @@ export const getTerritorio = cache(async (): Promise<Territorio> => {
       supabase.from("cidade").select("id, estado_id, nome, codigo_ibge, status").order("nome").range(a, b),
     ),
     fetchAll<ZonaRow>("zona", (a, b) => supabase.from("zona").select("id, cidade_id, nome").order("nome").range(a, b)),
-    fetchAll<BairroRow>("bairro", (a, b) =>
-      supabase.from("bairro").select("id, cidade_id, zona_id, nome, status").order("nome").range(a, b),
-    ),
-    fetchAll<RuaRow>("vw_regra_efetiva_rua", (a, b) =>
-      supabase
-        .from("vw_regra_efetiva_rua")
-        .select("rua_id, bairro_id, cidade_id, logradouro, cep, nivel_origem, dias, ativa_efetiva")
-        .order("logradouro")
-        .range(a, b),
-    ),
+    fetchAll<BairroAgregadoRow>("territorio_bairros", (a, b) => supabase.rpc("territorio_bairros").range(a, b)),
     fetchAll<RegraRow>("regra_entrega", (a, b) =>
       supabase
         .from("regra_entrega")
@@ -195,12 +214,13 @@ export const getTerritorio = cache(async (): Promise<Territorio> => {
         .in("nivel", ["CIDADE", "BAIRRO"])
         .lte("vigencia_inicio", hoje)
         .or(`vigencia_fim.is.null,vigencia_fim.gt.${hoje}`)
+        .order("id")
         .range(a, b),
     ),
     fetchAll<AssinaturaRow>("assinatura", (a, b) =>
       supabase
         .from("assinatura")
-        .select("rua_id, periodicidade, intervalo, proximo_ciclo, ultimo_ciclo, pula_proximo")
+        .select("rua_id, periodicidade, intervalo, proximo_ciclo, ultimo_ciclo, pula_proximo, rua!inner(bairro_id)")
         .eq("status", "ATIVA")
         .not("rua_id", "is", null)
         .order("id")
@@ -208,28 +228,24 @@ export const getTerritorio = cache(async (): Promise<Territorio> => {
     ),
   ]);
 
-
-  return montarTerritorio({ estados, cidades, zonas, bairros, ruas, regras, assinaturas }, semana);
+  return montarTerritorio({ estados, cidades, zonas, bairros, regras, assinaturas }, semana);
 });
 
 /** Agregação pura (sem I/O): linhas do banco → árvore Brasil › Estado › Cidade › Bairro › Rua. */
 export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string; fim: string }): Territorio {
-  const { estados, cidades, zonas, bairros, ruas, regras, assinaturas } = rows;
+  const { estados, cidades, zonas, bairros, regras, assinaturas } = rows;
   const { inicio, fim } = semana;
 
-  // ---- contagens por rua
-  const assinantesPorRua = new Map<number, number>();
-  const entregasPorRua = new Map<number, Entregas>();
+  // ---- entregas da semana por bairro = ciclos previstos pela frequência do plano
+  const entregasPorBairro = new Map<number, Entregas>();
   for (const a of assinaturas) {
-    const ruaId = a.rua_id;
-    if (ruaId == null) continue;
-    assinantesPorRua.set(ruaId, (assinantesPorRua.get(ruaId) ?? 0) + 1);
-    // Entregas da semana = ciclos previstos pela frequência do plano
+    const bairroId = a.rua?.bairro_id;
+    if (bairroId == null) continue;
     for (const data of ciclosNaSemana(a, inicio, fim)) {
-      const e = entregasPorRua.get(ruaId) ?? novaEntrega();
+      const e = entregasPorBairro.get(bairroId) ?? novaEntrega();
       e.total += 1;
       e.porDia[diaIso(data) - 1] += 1;
-      entregasPorRua.set(ruaId, e);
+      entregasPorBairro.set(bairroId, e);
     }
   }
 
@@ -242,7 +258,6 @@ export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string;
     if (r.nivel === "BAIRRO" && r.bairro_id != null) diasBairro.set(r.bairro_id, dias);
   }
 
-  const ruasPorBairro = groupBy(ruas, (r) => r.bairro_id);
   const bairrosPorCidade = groupBy(bairros, (b) => b.cidade_id);
   const zonasPorCidade = groupBy(zonas, (z) => z.cidade_id);
   const cidadesPorEstado = groupBy(cidades, (c) => c.estado_id);
@@ -253,6 +268,7 @@ export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string;
   let brRuas = 0;
   let brAtendidas = 0;
   let brAssinantes = 0;
+  let brDiaFora = 0;
 
   const estadoNodes: EstadoNode[] = estados.map((e) => {
     const uf = e.sigla.toLowerCase();
@@ -262,6 +278,7 @@ export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string;
     let estRuas = 0;
     let estAtendidas = 0;
     let estAssinantes = 0;
+    let estDiaFora = 0;
 
     const cidadeNodes: CidadeNode[] = (cidadesPorEstado.get(e.id) ?? []).map((c) => {
       const slug = slugify(c.nome);
@@ -271,57 +288,44 @@ export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string;
       let cidLiberadas = 0;
       let cidRuas = 0;
       let cidAssinantes = 0;
+      let cidDiaFora = 0;
 
       const bairroNodes: BairroNode[] = (bairrosPorCidade.get(c.id) ?? []).map((b) => {
         const bSlug = slugify(b.nome);
-        const bEntregas = novaEntrega();
-        let bAssinantes = 0;
-        const ruaNodes: RuaNode[] = (ruasPorBairro.get(b.id) ?? []).map((r) => {
-          const ass = assinantesPorRua.get(r.rua_id) ?? 0;
-          bAssinantes += ass;
-          const ent = entregasPorRua.get(r.rua_id);
-          if (ent) somaEntregas(bEntregas, ent);
-          return {
-            id: r.rua_id,
-            logradouro: r.logradouro,
-            cep: r.cep,
-            liberada: r.ativa_efetiva,
-            dias: (r.dias ?? []).slice().sort((x, y) => x - y),
-            propria: r.nivel_origem === "RUA",
-            assinantes: ass,
-          };
-        });
-        const liberadas = ruaNodes.filter((r) => r.liberada).length;
+        const bEntregas = entregasPorBairro.get(b.bairro_id) ?? novaEntrega();
         const ativo = b.status === "ATIVO";
-        const proprio = diasBairro.get(b.id);
+        const proprio = diasBairro.get(b.bairro_id);
         const herdado = diasCidade.get(c.id);
-        cidLiberadas += liberadas;
-        cidRuas += ruaNodes.length;
-        cidAssinantes += bAssinantes;
+        cidLiberadas += b.liberadas;
+        cidRuas += b.ruas;
+        cidAssinantes += b.assinantes;
+        cidDiaFora += b.dia_fora;
         somaEntregas(cidEntregas, bEntregas);
         const zona = b.zona_id != null ? zonaById.get(b.zona_id) : undefined;
         return {
-          id: b.id,
+          id: b.bairro_id,
           nome: b.nome,
           slug: bSlug,
           href: `${cidHref}/${bSlug}`,
           ativo,
-          status: statusFrom(ativo && cidAtiva && estAtivo, liberadas, ruaNodes.length),
-          pct: pct(liberadas, ruaNodes.length),
-          liberadas,
-          ruasTotal: ruaNodes.length,
-          assinantes: bAssinantes,
+          status: statusFrom(ativo && cidAtiva && estAtivo, b.liberadas, b.ruas),
+          pct: pct(b.liberadas, b.ruas),
+          liberadas: b.liberadas,
+          ruasTotal: b.ruas,
+          assinantes: b.assinantes,
+          diaFora: b.dia_fora,
           entregas: bEntregas,
           zona: zona ? { id: zona.id, nome: zona.nome } : null,
           dias: proprio ?? herdado ?? [],
           diasOrigem: proprio ? "BAIRRO" : herdado ? "CIDADE" : null,
-          ruas: ruaNodes,
-          ruasPropria: ruaNodes.filter((r) => r.propria).length,
+          ruas: [],
+          ruasPropria: b.ruas_propria,
         };
       });
 
       estRuas += cidRuas;
       estAssinantes += cidAssinantes;
+      estDiaFora += cidDiaFora;
       somaEntregas(estEntregas, cidEntregas);
       if (cidAtiva) {
         estLiberadas += cidLiberadas;
@@ -342,6 +346,7 @@ export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string;
         liberadas: cidLiberadas,
         ruasTotal: cidRuas,
         assinantes: cidAssinantes,
+        diaFora: cidDiaFora,
         entregas: cidEntregas,
         dias: diasCidade.get(c.id) ?? [],
         zonas: (zonasPorCidade.get(c.id) ?? []).map((z) => ({ id: z.id, nome: z.nome })),
@@ -351,6 +356,7 @@ export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string;
 
     brRuas += estRuas;
     brAssinantes += estAssinantes;
+    brDiaFora += estDiaFora;
     somaEntregas(brasilEntregas, estEntregas);
     if (estAtivo) {
       brLiberadas += estLiberadas;
@@ -369,6 +375,7 @@ export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string;
       ruasTotal: estRuas,
       ruasAtendidas: estAtendidas,
       assinantes: estAssinantes,
+      diaFora: estDiaFora,
       entregas: estEntregas,
       cidades: cidadeNodes,
     };
@@ -385,6 +392,7 @@ export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string;
       ruasTotal: brRuas,
       ruasAtendidas: brAtendidas,
       assinantes: brAssinantes,
+      diaFora: brDiaFora,
       entregas: brasilEntregas,
     },
     semana: { inicio, fim },
@@ -419,9 +427,56 @@ export async function getCidade(uf: string, cidadeSlug: string) {
 
 export async function getBairro(uf: string, cidadeSlug: string, bairroSlug: string) {
   const r = await getCidade(uf, cidadeSlug);
-  const bairro = r?.cidade.bairros.find((b) => b.slug === bairroSlug);
-  return r && bairro ? { ...r, bairro } : null;
+  const base = r?.cidade.bairros.find((b) => b.slug === bairroSlug);
+  if (!r || !base) return null;
+  const bairro: BairroNode = { ...base, ruas: await getRuasDoBairro(base.id) };
+  return { ...r, bairro };
 }
+
+const num = (x: number | string | null) => (x == null ? null : Number(x));
+
+/** Ruas de um bairro com a regra efetiva, os dias na VTEX e os assinantes (RPC territorio_ruas). */
+export const getRuasDoBairro = cache(async (bairroId: number): Promise<RuaNode[]> => {
+  const supabase = await createClient();
+  const rows = await fetchAll<RuaRow>("territorio_ruas", (a, b) => supabase.rpc("territorio_ruas", { p_bairro_id: bairroId }).range(a, b));
+  return rows.map((r) => {
+    const lat = num(r.latitude);
+    const lng = num(r.longitude);
+    return {
+      id: r.rua_id,
+      logradouro: r.logradouro,
+      cep: r.cep,
+      liberada: r.ativa_efetiva,
+      dias: (r.dias ?? []).slice().sort((x, y) => x - y),
+      propria: r.nivel_origem === "RUA",
+      assinantes: r.assinantes,
+      diaFora: r.dia_fora,
+      vtexDias: r.vtex_dias ?? [],
+      logradouros: r.logradouros ?? 1,
+      ponto: lat != null && lng != null ? [lng, lat] : null,
+    };
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Políticas de envio (frete, prazo e corte por UF e dia)
+// ---------------------------------------------------------------------------
+export const getPoliticas = cache(async (): Promise<PoliticaArea[]> => {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("tabela_frete")
+    .select("uf, dia_semana, valor, prazo_dias, janela_dia, janela_fim")
+    .eq("ativa", true);
+  if (error) throw new Error(`[territorio] tabela_frete: ${error.message}`);
+  return (data ?? []).map((p) => ({
+    uf: p.uf as string,
+    dia: p.dia_semana as number,
+    valor: p.valor == null ? null : Number(p.valor),
+    prazo: p.prazo_dias == null ? null : Number(p.prazo_dias),
+    janelaDia: p.janela_dia as number | null,
+    janelaFim: p.janela_fim as string | null,
+  }));
+});
 
 /** Dia de pico (1–7) e o total desse dia; null se não há entregas. */
 export function pico(e: Entregas) {

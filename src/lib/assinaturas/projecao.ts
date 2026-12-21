@@ -58,7 +58,7 @@ export const CAMPOS_GRAVADOS = [
   "plano_id",
   "periodicidade",
   "intervalo",
-  "dia_entrega",
+  "dia_compra",
   "proximo_ciclo",
   "ultimo_ciclo",
   "pula_proximo",
@@ -92,7 +92,8 @@ export type AssinaturaLocal = {
   plano_id: string | null;
   periodicidade: Periodicidade | null;
   intervalo: number | null;
-  dia_entrega: number | null;
+  /** Dia em que a VTEX gera o pedido; o dia de entrega (dia_entrega) é calculado pelo banco. */
+  dia_compra: number | null;
   proximo_ciclo: string | null;
   ultimo_ciclo: string | null;
   pula_proximo: boolean;
@@ -179,8 +180,9 @@ export function projetarAssinatura(a: AssinaturaVtex, cep: string | null, ruaId:
     plano_id: a.plan?.id ?? null,
     periodicidade,
     intervalo,
-    // Semanal: o purchaseDay é o dia fixo. Demais: o dia do próximo ciclo.
-    dia_entrega: (periodicidade === "WEEKLY" ? diaDaSemana(a.plan?.purchaseDay) : null) ?? diaIsoDe(proximo),
+    // Dia em que o pedido é gerado. Semanal: o purchaseDay. Demais: o dia do próximo ciclo.
+    // O dia de entrega sai daqui no banco (trigger assinatura_dia_entrega, pelas janelas das políticas).
+    dia_compra: (periodicidade === "WEEKLY" ? diaDaSemana(a.plan?.purchaseDay) : null) ?? diaIsoDe(proximo),
     proximo_ciclo: proximo,
     ultimo_ciclo: dataSP(a.lastPurchaseDate),
     pula_proximo: a.isSkipped ?? false,

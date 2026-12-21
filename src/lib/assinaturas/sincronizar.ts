@@ -1,6 +1,5 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { selectTodos } from "@/lib/iota/dados";
 import { assinaturaVtexSchema, normalizarCep, projetarAssinatura, type AssinaturaLocal, type AssinaturaVtex } from "./projecao";
 import { TAMANHO_PAGINA, buscarAssinatura, cepsDosEnderecos, listarPorStatus, vtexConfig, type StatusConsulta } from "./vtex";
 
@@ -146,8 +145,7 @@ export async function executarEtapa(id: number, prazo: number): Promise<{ contin
   try {
     if (resumo.etapas > MAX_ETAPAS) throw new Error(`Passou de ${MAX_ETAPAS} etapas (VTEX_SYNC_MAX_ETAPAS).`);
     const cfg = vtexConfig();
-    const ruaDoCep = await carregarRuasPorCep(admin);
-    const ctx: Contexto = { admin, cfg, ruaDoCep, resumo, inicio };
+    const ctx: Contexto = { admin, cfg, ruaDoCep: new Map(), resumo, inicio };
 
     while (Date.now() < prazo) {
       const fase = resumo.cursor.fase;
@@ -183,6 +181,7 @@ export async function marcarFalha(id: number, erro: string) {
 type Contexto = {
   admin: Admin;
   cfg: ReturnType<typeof vtexConfig>;
+  /** cache CEP → ids das ruas com aquele CEP (lido por lote, só os CEPs das assinaturas) */
   ruaDoCep: Map<string, number[]>;
   resumo: ResumoSincronizacao;
   inicio: string;
@@ -273,9 +272,12 @@ async function projetarEGravar(ctx: Contexto, brutas: unknown[], daLista = true)
   const residenciais = lista.filter((a) => a.shippingAddress && a.shippingAddress.addressType !== "pickup");
   const ceps = await cepsDosEnderecos(ctx.cfg, residenciais.map((a) => a.shippingAddress!.addressId));
 
+  await carregarRuasDosCeps(ctx, [...ceps.values()]);
+
   const linhas: AssinaturaLocal[] = lista.map((a) => {
     const cep = a.shippingAddress ? normalizarCep(ceps.get(a.shippingAddress.addressId)) : null;
-    const ruas = cep ? ctx.ruaDoCep.get(cep) : undefined;
+    const achadas = cep ? ctx.ruaDoCep.get(cep) : undefined;
+    const ruas = achadas?.length ? achadas : undefined;
     const linha = projetarAssinatura(a, cep, ruas?.length === 1 ? ruas[0] : null);
     if (linha.tipo_endereco === "pickup") resumo.retirada += 1;
     else if (!linha.cep) resumo.semCep += 1;
@@ -294,16 +296,22 @@ async function projetarEGravar(ctx: Contexto, brutas: unknown[], daLista = true)
   if (error) throw new Error(`Falha ao gravar assinaturas: ${error.message}`);
 }
 
-/** CEP → ids das ruas do território com aquele CEP. */
-async function carregarRuasPorCep(admin: Admin) {
-  const ruas = await selectTodos<{ id: number; cep: string }>((de, ate) => admin.from("rua").select("id, cep").order("id").range(de, ate));
-  const mapa = new Map<string, number[]>();
-  for (const r of ruas) {
-    const cep = normalizarCep(r.cep);
-    if (!cep) continue;
-    mapa.set(cep, [...(mapa.get(cep) ?? []), r.id]);
+/**
+ * CEP → ids das ruas do território com aquele CEP, só para os CEPs do lote
+ * (o território real tem ~123 mil ruas: não dá para ler todas a cada etapa).
+ */
+async function carregarRuasDosCeps(ctx: Contexto, brutos: (string | null | undefined)[]) {
+  const faltam = [...new Set(brutos.map((c) => normalizarCep(c)).filter((c): c is string => !!c && !ctx.ruaDoCep.has(c)))];
+  for (let i = 0; i < faltam.length; i += 200) {
+    const grupo = faltam.slice(i, i + 200);
+    const { data, error } = await ctx.admin.from("rua").select("id, cep").in("cep", grupo);
+    if (error) throw new Error(`Falha ao ler as ruas dos CEPs: ${error.message}`);
+    for (const c of grupo) ctx.ruaDoCep.set(c, []);
+    for (const r of data ?? []) {
+      const cep = normalizarCep(r.cep as string);
+      if (cep) ctx.ruaDoCep.get(cep)?.push(r.id as number);
+    }
   }
-  return mapa;
 }
 
 async function salvar(admin: Admin, id: number, resumo: ResumoSincronizacao) {

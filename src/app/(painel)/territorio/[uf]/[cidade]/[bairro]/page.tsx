@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { getBairro, pico, topDias } from "@/lib/territorio/data";
+import { getBairro, getPoliticas, pico, topDias } from "@/lib/territorio/data";
+import { FreteCorte } from "@/components/territorio/frete";
 import { diaCurto, diaNome, fmt, formatCep, pct, plural } from "@/lib/territorio/status";
 import { DayFlags } from "@/components/territorio/day-flags";
 import { AreaTable, FiltroChips, FiltroProvider, type Linha } from "@/components/territorio/filtro";
@@ -10,19 +11,18 @@ import { Mapa } from "@/components/territorio/mapa";
 import { MapaTerritorio } from "@/components/territorio/mapa-territorio";
 import { MapaFocoProvider } from "@/components/territorio/mapa-foco";
 import { visaoBairro } from "@/lib/mapa/visao";
-import { temEntregaVtex } from "@/lib/mapa/ceps";
 import { VtexCelula } from "@/components/territorio/vtex";
 import { EditarArea } from "@/components/territorio/editar-area";
 import { createClient } from "@/lib/supabase/server";
 import { estadoEdicaoBairro } from "@/lib/rascunho/data";
 import type { BairroNode, CidadeNode } from "@/lib/territorio/data";
+import type { PoliticaArea } from "@/lib/territorio/frete";
 import {
   KpiGrid,
   MapaBusca,
   Num,
   TerritorioMain,
   TerritorioSkeleton,
-  buscaRuas,
   chipOpcoes,
   nivelBairro,
   nivelBrasil,
@@ -63,7 +63,7 @@ export default function TerritorioBairroPage({ params, searchParams }: PageProps
 async function Bairro({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const [{ uf, cidade: cidadeSlug, bairro: slug }, sp] = await Promise.all([params, searchParams]);
   const editando = sp.editar !== undefined;
-  const r = await getBairro(uf, cidadeSlug, slug);
+  const [r, politicas] = await Promise.all([getBairro(uf, cidadeSlug, slug), getPoliticas()]);
   if (!r) notFound();
   const { t, estado, cidade, bairro } = r;
 
@@ -87,7 +87,7 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
           {formatCep(rua.cep)}
         </span>,
         <StatusTag key="s" status={status} genero="f" />,
-        <VtexCelula key="v" vtex={temEntregaVtex(rua.cep)} liberada={rua.liberada} />,
+        <VtexCelula key="v" vtex={rua.vtexDias.length > 0} liberada={rua.liberada} />,
         <DayFlags key="d" dias={rua.dias} propria={rua.propria} compact apagado={!rua.liberada} />,
         <Num key="a" n={fmt(rua.assinantes)} muted={rua.assinantes === 0} />,
         rua.propria ? <PropriaTag key="x" /> : <span key="x" />,
@@ -119,7 +119,7 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
 
       {editando && (
         <Suspense fallback={null}>
-          <EdicaoBairro cidade={cidade} bairro={bairro} />
+          <EdicaoBairro cidade={cidade} bairro={bairro} politicas={politicas} />
         </Suspense>
       )}
 
@@ -137,6 +137,7 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
           </span>
         </div>
         <DayFlags dias={bairro.dias} apagado={fechado} />
+        <FreteCorte politicas={politicas} uf={cidade.uf} dias={bairro.dias} apagado={fechado} />
         {bairro.ruasPropria > 0 && (
           <p className="rounded-[10px] border-l-4 border-limao bg-limao-claro px-4 py-2.5 text-[14px] leading-[1.45] text-grafite">
             Mudar os dias do bairro não altera ruas com regra própria (
@@ -156,6 +157,11 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
         <KpiCard label="Assinantes">
           <KpiNumber>{fmt(bairro.assinantes)}</KpiNumber>
           <KpiNote>{pct(bairro.assinantes, cidade.assinantes)}% da cidade</KpiNote>
+          {bairro.diaFora > 0 && (
+            <KpiNote tone="atencao">
+              {plural(bairro.diaFora, "com dia fora dos dias da rua", "com dia fora dos dias da rua")}
+            </KpiNote>
+          )}
         </KpiCard>
         <KpiCard label="Entregas por dia">
           {top.length ? (
@@ -203,7 +209,7 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
               rotulosLegenda={{ liberado: "Liberada", parcial: "Parcial", fechado: "Fechada" }}
             />
           )}
-          <MapaBusca itens={buscaRuas(bairro, cidade)} placeholder="Buscar rua ou CEP" dica="Clique numa rua para ver na lista" />
+          <MapaBusca escopo={{ bairroId: bairro.id }} placeholder="Buscar rua ou CEP" dica="Clique numa rua para ver na lista" />
         </div>
       </MapaFocoProvider>
 
@@ -237,7 +243,7 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
 }
 
 /** Figma "04 · Edição de área": gaveta com o estado do rascunho (publicado + pendente). */
-async function EdicaoBairro({ cidade, bairro }: { cidade: CidadeNode; bairro: BairroNode }) {
+async function EdicaoBairro({ cidade, bairro, politicas }: { cidade: CidadeNode; bairro: BairroNode; politicas: PoliticaArea[] }) {
   const supabase = await createClient();
   const e = await estadoEdicaoBairro(supabase, cidade.id, bairro.id);
   if (!e) return null;
@@ -247,6 +253,7 @@ async function EdicaoBairro({ cidade, bairro }: { cidade: CidadeNode; bairro: Ba
       cidadeAtiva={e.cidadeAtiva}
       cidadeNome={cidade.nome}
       diasCidade={e.diasCidade}
+      politicas={politicas.filter((p) => p.uf === cidade.uf)}
       bairro={{
         id: bairro.id,
         nome: bairro.nome,

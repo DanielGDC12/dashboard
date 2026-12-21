@@ -5,6 +5,7 @@ import { AreaTable, FiltroChips, FiltroProvider, type Linha } from "@/components
 import { DownloadIcon } from "@/components/territorio/icons";
 import { LevelBar } from "@/components/territorio/level-bar";
 import { Mapa } from "@/components/territorio/mapa";
+import { KpiDiaFora } from "@/components/territorio/frete";
 import {
   KpiGrid,
   MapaBusca,
@@ -13,7 +14,6 @@ import {
   PctCell,
   TerritorioMain,
   TerritorioSkeleton,
-  buscaBrasil,
   chipOpcoes,
   nivelBrasil,
 } from "@/components/territorio/shared";
@@ -117,10 +117,7 @@ async function Brasil() {
           <KpiNumber>{fmt(brasil.entregas.total)}</KpiNumber>
           <KpiNote>{p ? `pico na ${diaNome(p.dia)} · ${fmt(p.total)}` : "nenhuma entrega prevista"}</KpiNote>
         </KpiCard>
-        <KpiCard label="Demanda fora da área" tone="atencao">
-          <KpiNumber>—</KpiNumber>
-          <KpiNote tone="atencao">consultas de CEP sem cobertura: fonte ainda não definida (Iota.Hub)</KpiNote>
-        </KpiCard>
+        <KpiDiaFora n={brasil.diaFora} />
       </KpiGrid>
 
       <FiltroChips
@@ -138,7 +135,7 @@ async function Brasil() {
           pontoLegenda="Cidade atendida"
         />
         <MapaBusca
-          itens={buscaBrasil(t)}
+          escopo={{}}
           placeholder="Buscar estado, cidade, bairro ou CEP"
           dica="Clique num estado para entrar nele"
         />

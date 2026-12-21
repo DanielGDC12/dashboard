@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   aplicarItens,
   calcularImpacto,
+  diaDaEntrega,
   estadoDaRua,
   proximoDia,
   resumoImpacto,
@@ -126,4 +127,28 @@ test("resumo", () => {
     { assinatura_id: 2, rua_id: 1, tipo: "MUDA_DIA", dia_anterior: 1, dia_novo: 2 },
   ]);
   assert.deepEqual(r, { total: 2, PULA: 1, DUPLICA: 0, MUDA_DIA: 1 });
+});
+
+test("assinatura que já estava com o dia fora só conta se o dia efetivo mudar", () => {
+  const b = base();
+  const itens = [{ entidade_tipo: "BAIRRO" as const, entidade_id: 20, acao: "DIAS" as const, valor_novo: { dias: [2, 4] } }];
+  const ass = [
+    { id: 1, rua_id: 201, dia_entrega: 4 }, // rua com regra própria (Sáb): não muda com o bairro
+    { id: 2, rua_id: 200, dia_entrega: 7 }, // Dom, fora de Seg/Qua/Sex: hoje cai na Seg; depois, na Ter
+    { id: 3, rua_id: 200, dia_entrega: 2 }, // Ter, fora: hoje cai na Qua; depois, Ter
+  ];
+  const imp = calcularImpacto(b, itens, ass, 1);
+  assert.deepEqual(imp.map((i) => [i.assinatura_id, i.dia_anterior, i.dia_novo]), [[2, 1, 2], [3, 3, 2]]);
+});
+
+test("dia da entrega pelo dia da compra e as janelas", () => {
+  // janelas das políticas: entrega seg ← qui, ter ← sex, qua ← seg, qui ← ter, sex ← qua, sáb ← qui
+  const janelas = new Map([[1, 4], [2, 5], [3, 1], [4, 2], [5, 3], [6, 4]]);
+  const a = (dia_compra: number) => ({ id: 1, rua_id: 1, dia_entrega: null, dia_compra });
+  assert.equal(diaDaEntrega(a(4), [1, 3, 5], janelas), 1); // pedido qui → seg
+  assert.equal(diaDaEntrega(a(1), [1, 3, 5], janelas), 3); // pedido seg → qua
+  assert.equal(diaDaEntrega(a(7), [1, 3, 5], janelas), 3); // dom: próxima janela (seg) → qua
+  assert.equal(diaDaEntrega(a(4), [1, 6], janelas), 6); // qui serve sáb e seg: a mais próxima
+  assert.equal(diaDaEntrega(a(1), [4], janelas), 4); // só qui (janela ter)
+  assert.equal(diaDaEntrega({ id: 1, rua_id: 1, dia_entrega: 2 }, [4]), 4); // sem janelas: próximo dia
 });

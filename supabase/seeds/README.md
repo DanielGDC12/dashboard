@@ -1,42 +1,32 @@
-# DER do Painel de Entregas — migration + seed fictício
-
-Baseado na proposta de DER da Iota.Hub (27/10/2026), **sem extensões**. Única adaptação: `perfil`/`usuario` não foram criadas, porque o acesso continua com `allowed_users` + Supabase Auth. Os campos de autor viraram `autor_email`/`usuario_email` (FK para `allowed_users.email`).
+# Dados do Painel de Entregas: seeds e carga do território
 
 ## Arquivos
-- `supabase/migrations/20261127120000_der_painel_frete.sql`: 18 tabelas, enums, constraints, view `vw_regra_efetiva_rua` e RLS via `public.is_allowed_user()`.
-- `supabase/seeds/der_ficticio.sql`: dados fictícios (reexecutável: faz `truncate` das tabelas do DER e insere tudo de novo).
-- `supabase/seeds/gen_seed.py`: gerador do seed (determinístico). Ruas e CEPs de São Paulo e Guarulhos são **reais** (CNEFE 2022/IBGE), lidos de `ruas_reais.json`; Niterói continua com nomes e CEPs inventados. Para mudar volumes ou a história, edite e rode `python3 supabase/seeds/gen_seed.py` a partir da raiz do repo.
-- `supabase/seeds/extrair_ruas_reais.py`: gera `ruas_reais.json` a partir dos zips do CNEFE por município (`CSV/Municipio/35_SP/3550308_SAO_PAULO.zip` e `3518800_GUARULHOS.zip`): as ruas com mais endereços em cada bairro e o CEP mais comum de cada uma.
-- `supabase/seeds/tabelas_frete_vtex.sql`: CEPs de entrega da VTEX (gerado por `scripts/mapa/regioes-cep/tabelas_frete.py`; migration `20261130120000_tabelas_frete_vtex.sql`).
+- `supabase/seeds/tabelas_frete_vtex.sql`: políticas de envio (UF + dia) e faixas de CEP das tabelas de frete da VTEX. Gerado por `scripts/mapa/regioes-cep/tabelas_frete.py`. Reexecutável. No fim, recalcula o cruzamento CEP × política (`public.atualizar_cep_politica()`), se a migration `20261222120000` já estiver aplicada.
+- **Território real** (Fase 2): não é mais seed SQL. Com cerca de 123 mil ruas, ele é gravado pelo script `scripts/territorio/carregar-territorio.ts`, que lê o CNEFE 2022 do bucket `cnefe` do Supabase e as faixas da VTEX que já estão no banco. As regras ficam em `src/lib/territorio/gerar.ts`, com testes em `gerar.test.ts`.
+- O seed fictício (`der_ficticio.sql`, `gen_seed.py`, `ruas_reais.json`) saiu em 22/12/2026, como previa a decisão de 08/12.
 
-## Como aplicar
+## Ordem para montar um banco
 ```bash
-npx supabase db push --remote                     # cria as tabelas
-psql "$SUPABASE_DB_URL" -f supabase/seeds/der_ficticio.sql   # carrega os dados no remoto
-# local: `npx supabase db reset` já roda seed.sql + seeds/*.sql
+npx supabase db push --remote                                   # migrations
+# SQL Editor: colar supabase/seeds/tabelas_frete_vtex.sql        # políticas e faixas da VTEX
+node --env-file=.env scripts/territorio/carregar-territorio.ts              # simula e mostra o resumo
+node --env-file=.env scripts/territorio/carregar-territorio.ts --confirmar  # grava o território
 ```
-Também dá para colar o seed no SQL Editor do Supabase (são cerca de 450 KB).
+O script precisa de `NEXT_PUBLIC_SUPABASE_URL` e `SUPABASE_SECRET_KEY` (service role). Se as variáveis estiverem em `.env.local`, use `--env-file=.env.local`.
 
-Pré-requisitos (já existem na migration de auth): `public.allowed_users` com `email` único e colunas `full_name`, `role` e `active`, e a função `public.is_allowed_user()`. O seed apaga de `allowed_users` os 3 usuários fictícios (`ana.ribeiro`, `carlos.menezes` e `juliana.prado` `@example.com`) que versões antigas dele criavam.
+**`--confirmar` apaga** estados, cidades, bairros, ruas, regras e todas as publicações, rascunhos e análises de impacto, porque todos apontam para o território antigo. As assinaturas ficam e são ligadas de novo às ruas pelo CEP. As sincronizações ficam.
 
-## O que tem no seed
-| Item | Quantidade |
-|---|---|
-| Estados / cidades / zonas / bairros / ruas | 3 / 3 / 7 / 31 / 347 |
-| Assinaturas | 0 (vêm só da VTEX) |
-| Regras de entrega (sem publicação de origem) | 8 |
-| Publicações / rascunhos / envios / análises de impacto / sincronizações | 0 |
+## Como o território é montado
+- Fonte: CNEFE 2022. No RJ, entram Rio de Janeiro, Niterói e São Gonçalo. Em SP, entram os 39 municípios da Região Metropolitana. CSVs em `cnefe/2022/<UF>/cnefe2022_<uf>_ruas.csv.gz`, gerados a partir dos zips do IBGE.
+- **Uma rua por CEP-8.** O nome é o logradouro com mais endereços no CEP, e o bairro é a localidade do IBGE com mais endereços. `rua.logradouros` guarda quantos nomes o CNEFE tem no CEP. Os nomes vêm sem acento e são gravados só com as iniciais maiúsculas.
+- Dias do CEP = dias das políticas ativas **da UF do município** cujas faixas contêm o CEP. Por exemplo, o `22793081` do RJ não ganha a sexta de SP.
+- Cidade: ativa se algum CEP tem entrega. Os dias são a combinação mais comum entre as ruas com entrega.
+- Bairro: ativo se algum CEP tem entrega. Só tem regra própria quando a combinação mais comum dele difere da cidade; senão, herda a da cidade.
+- Rua: ativa se o CEP tem entrega. Só tem regra própria quando os dias do CEP diferem dos do bairro. Rua sem entrega fica fechada.
+- Resultado de 21/12/2026: 42 cidades (17 ativas), 5.389 bairros, 122.790 ruas (48.325 com entrega) e 3.954 regras. Os dias efetivos de toda rua liberada batem com os da VTEX.
 
-**Geografia:** SP (ativo), RJ (ativo), MG (inativo). São Paulo tem 5 zonas e 21 bairros. Niterói tem 2 regiões e 8 bairros. Guarulhos está inativa.
-- Exemplos de cada situação: **Liberado** (Moema, Vila Madalena), **Parcial** (Pinheiros, com 3 ruas inativas), **Fechado** (Butantã, República).
-- Ruas com regra própria: Rua Teodoro Sampaio (qua/sex), Rua Cardeal Arcoverde (ter/qui) e uma rua em Moema.
+## Listas de sobra (reconciliação)
+- `vw_faixa_vtex_sem_rua`: faixas das políticas ativas sem nenhuma rua do cadastro na mesma UF, como CEPs de grandes usuários ou faixas fora dos municípios carregados.
+- `vw_rua_sem_entrega_vtex`: ruas do cadastro cujo CEP não está em nenhuma política ativa da sua UF.
 
-**Sem histórico:** o território entra como cadastro inicial (regras com `publicacao_id` nulo e vigência desde 02/11). Não há versões, rascunho, envios, análises de impacto nem sincronizações; a primeira publicação feita no painel vira a v1. Regras vigentes: São Paulo ter/qui/sáb, Niterói qua/sáb, Itaim Bibi seg/qua/sex, Pinheiros ter/qua/qui/sáb, Moema ter/qua/sex, mais as 3 ruas com regra própria.
-
-**Sem assinaturas (08/12/2026):** só dados reais, trazidos da VTEX pela sincronização (`docs/assinaturas-vtex.md`). Território e regras deste seed continuam sendo de teste até o território real ser carregado a partir das tabelas de frete da VTEX.
-
-**Rodar o seed de novo apaga também as assinaturas sincronizadas** (o `truncate ... cascade` das ruas leva junto). Depois dele, rode a sincronização outra vez.
-
-**Atenção:** rodar o seed num banco que já tem dados apaga tudo das tabelas do DER, inclusive publicações e rascunhos feitos no painel.
-
-Convenção: `dia_semana` ISO (1 = segunda … 7 = domingo). Data de referência: 27/11/2026. A view usa `current_date`, então regras com vigência futura só passam a valer na data.
+Convenção: `dia_semana` ISO (1 = segunda … 7 = domingo).

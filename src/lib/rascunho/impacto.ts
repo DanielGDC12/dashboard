@@ -9,7 +9,8 @@
  *
  * Impacto numa assinatura ATIVA, comparando a rua antes × depois:
  *  - rua deixa de ser liberada (ou fica sem dias)  → PULA (perde a entrega)
- *  - dia da assinatura sai dos dias da rua         → vai para o próximo dia novo:
+ *  - dia da entrega muda (pelo dia da compra + janelas das políticas; ver diaDaEntrega;
+ *    antes × depois)                               → vai para o novo dia:
  *      · na semana de referência (a da vigência), se o dia antigo já passou e o
  *        novo ainda vem → DUPLICA (duas entregas na mesma semana)
  *      · se o dia antigo ainda vinha e o novo já passou → PULA (fica sem entrega na semana)
@@ -44,6 +45,8 @@ export type Base = {
   bairros: Map<number, { cidade_id: number; status: StatusArea }>;
   ruas: Map<number, RuaBase>;
   dias: { CIDADE: Map<number, number[]>; BAIRRO: Map<number, number[]>; RUA: Map<number, number[]> };
+  /** Dia de entrega → dia da janela em que o pedido entra (políticas ativas). Sem ele, usa o dia_entrega. */
+  janelas?: Map<number, number>;
 };
 
 export type EstadoRua = { ativa: boolean; dias: number[]; origem: Nivel | null };
@@ -52,6 +55,7 @@ export type EstadoRua = { ativa: boolean; dias: number[]; origem: Nivel | null }
 export function aplicarItens(base: Base, itens: ItemRascunho[]): Base {
   const out: Base = {
     estadoAtivo: base.estadoAtivo,
+    janelas: base.janelas,
     cidades: new Map([...base.cidades].map(([k, v]) => [k, { ...v }])),
     bairros: new Map([...base.bairros].map(([k, v]) => [k, { ...v }])),
     ruas: new Map([...base.ruas].map(([k, v]) => [k, { ...v }])),
@@ -111,7 +115,28 @@ export function estadoDaRua(base: Base, ruaId: number): EstadoRua | null {
   return { ativa, dias: [], origem: null };
 }
 
-export type AssinaturaBase = { id: number; rua_id: number; dia_entrega: number | null };
+export type AssinaturaBase = { id: number; rua_id: number; dia_entrega: number | null; dia_compra?: number | null };
+
+/**
+ * Dia em que a entrega cai, dados os dias da rua.
+ * Com o dia da compra e as janelas: a entrega cuja janela é a primeira a partir do dia da
+ * compra (empate: a entrega mais próxima), como o banco faz em dia_entrega_da_compra().
+ * Sem isso: o dia_entrega, se a rua entrega nele; senão o próximo dia da rua.
+ */
+export function diaDaEntrega(a: AssinaturaBase, dias: number[], janelas?: Map<number, number>): number | null {
+  if (!dias.length) return null;
+  if (a.dia_compra && janelas?.size) {
+    let melhor: { d: number; chave: number } | null = null;
+    for (const d of dias) {
+      const j = janelas.get(d);
+      if (j == null) continue;
+      const chave = ((j - a.dia_compra + 7) % 7) * 100 + ((d - j + 7) % 7) * 10 + d / 10;
+      if (!melhor || chave < melhor.chave) melhor = { d, chave };
+    }
+    if (melhor) return melhor.d;
+  }
+  return a.dia_entrega ? diaEfetivo(a.dia_entrega, dias) : null;
+}
 
 export type Impacto = {
   assinatura_id: number;
@@ -149,9 +174,13 @@ export function calcularImpacto(
       out.push({ assinatura_id: a.id, rua_id: a.rua_id, tipo: "PULA", dia_anterior: dia, dia_novo: null });
       continue;
     }
-    if (!dia || novo.dias.includes(dia)) continue;
-    const diaNovo = proximoDia(dia, novo.dias)!;
-    out.push({ assinatura_id: a.id, rua_id: a.rua_id, tipo: tipoMudanca(dia, diaNovo, diaReferencia), dia_anterior: dia, dia_novo: diaNovo });
+    if (!dia && !a.dia_compra) continue;
+    // Dia em que a entrega cai antes e depois do rascunho. Quem já estava com o dia fora
+    // só conta se o dia efetivo mudar (ex.: rua com regra própria não muda com o bairro).
+    const diaAntes = diaDaEntrega(a, antes.dias, base.janelas);
+    const diaNovo = diaDaEntrega(a, novo.dias, base.janelas)!;
+    if (diaAntes == null || diaAntes === diaNovo) continue; // não recebia antes, ou nada muda
+    out.push({ assinatura_id: a.id, rua_id: a.rua_id, tipo: tipoMudanca(diaAntes, diaNovo, diaReferencia), dia_anterior: diaAntes, dia_novo: diaNovo });
   }
   return out;
 }
@@ -163,6 +192,11 @@ export function tipoMudanca(diaAntigo: number, diaNovo: number, ref: number): Ti
   if (antigoJaPassou && novoAindaVem) return "DUPLICA";
   if (!antigoJaPassou && !novoAindaVem) return "PULA";
   return "MUDA_DIA";
+}
+
+/** O próprio dia, se estiver em `dias`; senão o próximo dia de `dias` (em ciclo). */
+export function diaEfetivo(dia: number, dias: number[]): number {
+  return dias.includes(dia) ? dia : proximoDia(dia, dias)!;
 }
 
 /** Próximo dia (depois de `dia`, em ciclo) que está em `dias`. */

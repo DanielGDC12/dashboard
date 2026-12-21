@@ -94,6 +94,13 @@ export async function selectTodos<T>(
   }
 }
 
+/** Roda a consulta em lotes de ids (filtros "in" grandes estouram o tamanho da URL). */
+async function emLotes<T>(ids: number[], consulta: (lote: number[]) => Promise<T[]>, tamanho = 200): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += tamanho) out.push(...(await consulta(ids.slice(i, i + tamanho))));
+  return out;
+}
+
 /**
  * Carrega a geografia (rua → bairro → zona → cidade → estado) tocada pelos itens
  * de uma publicação e as regras de dias vigentes de bairros/cidades.
@@ -105,11 +112,11 @@ export async function carregarGeografia(supabase: SupabaseClient, itens: ItemRow
   const ruaIdsItens = [...new Set([...ids("RUA"), ...ruaIdsExtras])];
 
   // Ruas avulsas → seus bairros
-  const ruasAvulsas = ruaIdsItens.length
-    ? await selectTodos<RuaRow>((de, ate) =>
-        supabase.from("rua").select("id, bairro_id, logradouro, cep, status, segue_regra_bairro").in("id", ruaIdsItens).order("id").range(de, ate),
-      )
-    : [];
+  const ruasAvulsas = await emLotes(ruaIdsItens, (lote) =>
+    selectTodos<RuaRow>((de, ate) =>
+      supabase.from("rua").select("id, bairro_id, logradouro, cep, status, segue_regra_bairro").in("id", lote).order("id").range(de, ate),
+    ),
+  );
 
   // Bairros das cidades dos itens + bairros dos itens + bairros das ruas
   const bairrosDasCidades = cidadeIdsItens.length
@@ -117,31 +124,61 @@ export async function carregarGeografia(supabase: SupabaseClient, itens: ItemRow
         supabase.from("bairro").select("id, cidade_id, zona_id, nome, status").in("cidade_id", cidadeIdsItens).order("id").range(de, ate),
       )
     : [];
-  const bairroIds = [...new Set([...bairroIdsItens, ...ruasAvulsas.map((r) => r.bairro_id), ...bairrosDasCidades.map((b) => b.id)])];
-  const bairros = bairroIds.length
-    ? await selectTodos<BairroRow>((de, ate) =>
-        supabase.from("bairro").select("id, cidade_id, zona_id, nome, status").in("id", bairroIds).order("id").range(de, ate),
-      )
-    : [];
+  const jaLidos = new Set(bairrosDasCidades.map((b) => b.id));
+  const outrosBairroIds = [...new Set([...bairroIdsItens, ...ruasAvulsas.map((r) => r.bairro_id)])].filter((id) => !jaLidos.has(id));
+  const outrosBairros = await emLotes(outrosBairroIds, (lote) =>
+    selectTodos<BairroRow>((de, ate) =>
+      supabase.from("bairro").select("id, cidade_id, zona_id, nome, status").in("id", lote).order("id").range(de, ate),
+    ),
+  );
+  const bairros = [...bairrosDasCidades, ...outrosBairros];
+  const bairroIds = bairros.map((b) => b.id);
 
-  // Todas as ruas dos bairros envolvidos (cobertura de CEP e exceções)
-  const ruasDosBairros = bairroIds.length
-    ? await selectTodos<RuaRow>((de, ate) =>
-        supabase.from("rua").select("id, bairro_id, logradouro, cep, status, segue_regra_bairro").in("bairro_id", bairroIds).order("id").range(de, ate),
-      )
-    : [];
+  // Todas as ruas dos bairros envolvidos (cobertura de CEP e exceções). Cidades
+  // inteiras por cidade_id (São Paulo tem ~2,5 mil bairros: não cabem num filtro "in").
+  const [ruasDasCidades, ruasDosOutros] = await Promise.all([
+    cidadeIdsItens.length
+      ? selectTodos<RuaRow & { bairro?: unknown }>((de, ate) =>
+          supabase
+            .from("rua")
+            .select("id, bairro_id, logradouro, cep, status, segue_regra_bairro, bairro!inner(cidade_id)")
+            .in("bairro.cidade_id", cidadeIdsItens)
+            .order("id")
+            .range(de, ate),
+        )
+      : Promise.resolve([]),
+    emLotes(
+      outrosBairroIds,
+      (lote) =>
+        selectTodos<RuaRow>((de, ate) =>
+          supabase.from("rua").select("id, bairro_id, logradouro, cep, status, segue_regra_bairro").in("bairro_id", lote).order("id").range(de, ate),
+        ),
+    ),
+  ]);
+  const semBairro = (r: RuaRow & { bairro?: unknown }): RuaRow => ({ id: r.id, bairro_id: r.bairro_id, logradouro: r.logradouro, cep: r.cep, status: r.status, segue_regra_bairro: r.segue_regra_bairro });
+  const ruasDosBairros = [...ruasDasCidades.map(semBairro), ...ruasDosOutros];
 
   const cidadeIds = [...new Set([...cidadeIdsItens, ...bairros.map((b) => b.cidade_id)])];
-  const [cidadesRes, zonasRes, regrasRes] = await Promise.all([
+  const zonaIds = [...new Set(bairros.map((b) => b.zona_id).filter((z): z is number => !!z))];
+  const [cidadesRes, zonasRes, regrasCidade, regrasBairro] = await Promise.all([
     cidadeIds.length ? supabase.from("cidade").select("id, estado_id, nome, codigo_ibge, status").in("id", cidadeIds) : null,
-    supabase.from("zona").select("id, nome").in("id", [...new Set(bairros.map((b) => b.zona_id).filter((z): z is number => !!z))]),
-    supabase
-      .from("regra_entrega")
-      .select("id, nivel, cidade_id, bairro_id, rua_id, regra_entrega_dia(dia_semana)")
-      .is("vigencia_fim", null)
-      .or(`cidade_id.in.(${cidadeIds.join(",") || 0}),bairro_id.in.(${bairroIds.join(",") || 0})`),
+    zonaIds.length ? supabase.from("zona").select("id, nome").in("id", zonaIds) : null,
+    cidadeIds.length
+      ? supabase.from("regra_entrega").select("id, nivel, cidade_id, bairro_id, rua_id, regra_entrega_dia(dia_semana)").is("vigencia_fim", null).eq("nivel", "CIDADE").in("cidade_id", cidadeIds)
+      : null,
+    emLotes(bairroIds, async (lote) => {
+      const r = await supabase
+        .from("regra_entrega")
+        .select("id, nivel, cidade_id, bairro_id, rua_id, regra_entrega_dia(dia_semana)")
+        .is("vigencia_fim", null)
+        .eq("nivel", "BAIRRO")
+        .in("bairro_id", lote);
+      if (r.error) throw new Error(r.error.message);
+      return r.data ?? [];
+    }),
   ]);
-  for (const r of [cidadesRes, zonasRes, regrasRes]) if (r?.error) throw new Error(r.error.message);
+  for (const r of [cidadesRes, zonasRes, regrasCidade]) if (r?.error) throw new Error(r.error.message);
+  const regrasRes = { data: [...(regrasCidade?.data ?? []), ...regrasBairro] };
 
   const cidades = (cidadesRes?.data ?? []) as CidadeRow[];
   const estadosRes = await supabase.from("estado").select("id, sigla").in("id", [...new Set(cidades.map((c) => c.estado_id))]);
@@ -165,7 +202,7 @@ export async function carregarGeografia(supabase: SupabaseClient, itens: ItemRow
     bairros: new Map(bairros.map((b) => [b.id, b])),
     cidades: new Map(cidades.map((c) => [c.id, c])),
     estados: new Map(((estadosRes.data ?? []) as EstadoRow[]).map((e) => [e.id, e])),
-    zonas: new Map(((zonasRes.data ?? []) as ZonaRow[]).map((z) => [z.id, z])),
+    zonas: new Map(((zonasRes?.data ?? []) as ZonaRow[]).map((z) => [z.id, z])),
     diasRegra,
   };
 }

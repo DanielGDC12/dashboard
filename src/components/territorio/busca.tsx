@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ConsultaCep } from "@/lib/mapa/ceps";
-import { consultarCepAction } from "@/app/(painel)/territorio/actions";
+import { buscarTerritorioAction, consultarCepAction, type EscopoBusca } from "@/app/(painel)/territorio/actions";
 import { searchKey } from "@/lib/territorio/status";
 import { SearchIcon } from "./icons";
 import { useMapaFoco } from "./mapa-foco";
@@ -15,15 +15,17 @@ export type BuscaItem = {
   /** "Bairro · São Paulo — SP" */
   contexto: string;
   href: string;
-  /** texto extra que também casa na busca (ex.: CEP só com dígitos) */
-  extra?: string;
 };
 
 /** Item da lista: área do Território (navega) ou consulta de CEP (foca o mapa). */
 type Resultado = (BuscaItem & { tipo: "area" }) | { tipo: "cep"; consulta: ConsultaCep };
 
-/** Busca do mapa: input pílula #EEE, 46 px, lupa à direita. CEP com 8 dígitos consulta a VTEX. */
-export function Busca({ itens, placeholder }: { itens: BuscaItem[]; placeholder: string }) {
+/**
+ * Busca do mapa: input pílula #EEE, 46 px, lupa à direita. Procura no banco
+ * (estado, cidade, bairro, rua ou CEP) dentro do escopo da página; CEP com 8
+ * dígitos também consulta a VTEX.
+ */
+export function Busca({ escopo, placeholder }: { escopo: EscopoBusca; placeholder: string }) {
   const router = useRouter();
   const listId = useId();
   const [q, setQ] = useState("");
@@ -32,10 +34,7 @@ export function Busca({ itens, placeholder }: { itens: BuscaItem[]; placeholder:
   const mapaFoco = useMapaFoco();
   const [consulta, setConsulta] = useState<{ cep: string; r: ConsultaCep | null } | null>(null);
 
-  const indexados = useMemo(
-    () => itens.map((i) => ({ ...i, key: searchKey(`${i.label} ${i.extra ?? ""}`) })),
-    [itens],
-  );
+  const [achados, setAchados] = useState<{ termo: string; itens: BuscaItem[] } | null>(null);
 
   const termo = searchKey(q.trim());
   const digitos = q.replace(/\D/g, "");
@@ -56,15 +55,28 @@ export function Busca({ itens, placeholder }: { itens: BuscaItem[]; placeholder:
     };
   }, [ehCep, digitos]);
 
-  const areas: Resultado[] = termo
-    ? indexados
-        .filter((i) => i.key.includes(termo) || (digitos.length >= 3 && i.key.includes(digitos)))
-        .slice(0, 8)
-        .map((i) => ({ ...i, tipo: "area" as const }))
-    : [];
+  // Áreas: pergunta ao servidor (com espera curta entre as teclas)
+  const escopoKey = JSON.stringify(escopo);
+  useEffect(() => {
+    if (termo.length < 2) return;
+    let vivo = true;
+    const t = setTimeout(() => {
+      buscarTerritorioAction(termo, JSON.parse(escopoKey) as EscopoBusca)
+        .then((itens) => vivo && setAchados({ termo, itens }))
+        .catch(() => vivo && setAchados({ termo, itens: [] }));
+    }, 220);
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+    };
+  }, [termo, escopoKey]);
+
+  const areas: Resultado[] =
+    termo.length >= 2 && achados?.termo === termo ? achados.itens.slice(0, 10).map((i) => ({ ...i, tipo: "area" as const })) : [];
+  const buscandoAreas = termo.length >= 2 && achados?.termo !== termo;
   const consultaAtual = ehCep && consulta?.cep === digitos ? consulta.r : null;
   const resultados: Resultado[] = consultaAtual ? [{ tipo: "cep", consulta: consultaAtual }, ...areas] : areas;
-  const consultando = ehCep && consulta?.cep !== digitos;
+  const consultando = (ehCep && consulta?.cep !== digitos) || (buscandoAreas && !resultados.length);
 
   function escolher(r: Resultado) {
     if (r.tipo === "area") {
@@ -124,7 +136,7 @@ export function Busca({ itens, placeholder }: { itens: BuscaItem[]; placeholder:
           role="listbox"
           className="absolute inset-x-0 top-[52px] z-30 max-h-80 overflow-auto rounded-[10px] border border-borda bg-white py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
         >
-          {consultando && <li className="px-4 py-3 text-[14px] text-texto-secundario">Consultando CEP…</li>}
+          {consultando && <li className="px-4 py-3 text-[14px] text-texto-secundario">{ehCep ? "Consultando CEP…" : "Buscando…"}</li>}
           {!consultando && resultados.length === 0 && (
             <li className="px-4 py-3 text-[14px] text-texto-secundario">Nada encontrado.</li>
           )}

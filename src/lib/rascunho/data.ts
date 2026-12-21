@@ -32,8 +32,8 @@ import {
  *  - analise_impacto      = recalculada a cada edição/desfazer (a anterior é
  *                           apagada). Só informativa: o painel não altera assinaturas.
  *
- * Lê e grava com a sessão do usuário (RLS da whitelist). Sem transação: quando
- * houver dados reais, mover para uma RPC.
+ * Lê e grava com a sessão do usuário (RLS da whitelist). Sem transação. As
+ * ruas da base vêm da RPC rascunho_ruas (só as necessárias), não da cidade inteira.
  */
 
 export type ItemDb = {
@@ -58,8 +58,30 @@ const vigentes = (hoje: string) => `vigencia_fim.is.null,vigencia_fim.gt.${hoje}
 // Leitura
 // -----------------------------------------------------------------------------
 
-/** Cadastro publicado das cidades informadas (status, regras de dias vigentes). */
-export async function carregarBase(supabase: SupabaseClient, cidadeIds: number[]): Promise<Base> {
+/** Ruas que a base precisa ler além das que têm assinatura ativa nas cidades. */
+export type AlvoBase = { ruaIds?: number[]; bairroIds?: number[] };
+
+/** Ids das ruas citadas em itens/desejos. */
+export function ruasCitadas(lista: { entidade_tipo?: Nivel; tipo?: Nivel; entidade_id?: number; id?: number }[]) {
+  return [...new Set(lista.filter((i) => (i.entidade_tipo ?? i.tipo) === "RUA").map((i) => (i.entidade_id ?? i.id) as number))];
+}
+
+/**
+ * Cadastro publicado das cidades informadas (status, regras de dias vigentes).
+ * Bairros e regras de cidade/bairro: todos das cidades. Ruas: só as que importam
+ * (RPC rascunho_ruas): as de `alvo` e as que têm assinatura ativa nas cidades.
+ * Com o território real, ler todas as ruas de São Paulo a cada edição não cabe.
+ */
+/** Dia de entrega → dia da janela (políticas de envio ativas; SP e RJ usam as mesmas janelas). */
+export async function carregarJanelas(supabase: SupabaseClient): Promise<Map<number, number>> {
+  const { data, error } = await supabase.from("tabela_frete").select("dia_semana, janela_dia").eq("ativa", true).not("janela_dia", "is", null).order("id");
+  if (error) throw new Error(error.message);
+  const out = new Map<number, number>();
+  for (const p of data ?? []) if (!out.has(p.dia_semana as number)) out.set(p.dia_semana as number, p.janela_dia as number);
+  return out;
+}
+
+export async function carregarBase(supabase: SupabaseClient, cidadeIds: number[], alvo: AlvoBase = {}): Promise<Base> {
   const base: Base = {
     estadoAtivo: new Map(),
     cidades: new Map(),
@@ -70,19 +92,16 @@ export async function carregarBase(supabase: SupabaseClient, cidadeIds: number[]
   if (!cidadeIds.length) return base;
   const hoje = hojeSP();
 
-  const [cidades, bairros, ruas, regrasCidade, regrasBairro, regrasRua] = await Promise.all([
+  const [cidades, bairros, ruas, regrasCidade, regrasBairro, janelas] = await Promise.all([
     selectTodos<{ id: number; status: StatusArea; estado: { status: StatusArea } | null }>((de, ate) =>
       supabase.from("cidade").select("id, status, estado(status)").in("id", cidadeIds).order("id").range(de, ate),
     ),
     selectTodos<{ id: number; cidade_id: number; status: StatusArea }>((de, ate) =>
       supabase.from("bairro").select("id, cidade_id, status").in("cidade_id", cidadeIds).order("id").range(de, ate),
     ),
-    selectTodos<{ id: number; bairro_id: number; status: StatusArea; segue_regra_bairro: boolean }>((de, ate) =>
+    selectTodos<{ id: number; bairro_id: number; status: StatusArea; segue_regra_bairro: boolean; dias: number[] | null }>((de, ate) =>
       supabase
-        .from("rua")
-        .select("id, bairro_id, status, segue_regra_bairro, bairro!inner(cidade_id)")
-        .in("bairro.cidade_id", cidadeIds)
-        .order("id")
+        .rpc("rascunho_ruas", { p_rua_ids: alvo.ruaIds ?? [], p_bairro_ids: alvo.bairroIds ?? [], p_cidade_ids: cidadeIds })
         .range(de, ate),
     ),
     selectTodos<{ cidade_id: number; regra_entrega_dia: { dia_semana: number }[] }>((de, ate) =>
@@ -107,18 +126,9 @@ export async function carregarBase(supabase: SupabaseClient, cidadeIds: number[]
         .order("id")
         .range(de, ate),
     ),
-    selectTodos<{ rua_id: number; regra_entrega_dia: { dia_semana: number }[] }>((de, ate) =>
-      supabase
-        .from("regra_entrega")
-        .select("rua_id, regra_entrega_dia(dia_semana), rua!inner(bairro!inner(cidade_id))")
-        .eq("nivel", "RUA")
-        .in("rua.bairro.cidade_id", cidadeIds)
-        .lte("vigencia_inicio", hoje)
-        .or(vigentes(hoje))
-        .order("id")
-        .range(de, ate),
-    ),
+    carregarJanelas(supabase),
   ]);
+  base.janelas = janelas;
 
   const dias = (r: { regra_entrega_dia: { dia_semana: number }[] }) => normalizarDias(r.regra_entrega_dia.map((d) => d.dia_semana));
   for (const c of cidades) {
@@ -126,10 +136,12 @@ export async function carregarBase(supabase: SupabaseClient, cidadeIds: number[]
     base.estadoAtivo.set(c.id, c.estado?.status === "ATIVO");
   }
   for (const b of bairros) base.bairros.set(b.id, { cidade_id: b.cidade_id, status: b.status });
-  for (const r of ruas) base.ruas.set(r.id, { id: r.id, bairro_id: r.bairro_id, status: r.status, segue_regra_bairro: r.segue_regra_bairro });
+  for (const r of ruas) {
+    base.ruas.set(r.id, { id: r.id, bairro_id: r.bairro_id, status: r.status, segue_regra_bairro: r.segue_regra_bairro });
+    if (r.dias) base.dias.RUA.set(r.id, normalizarDias(r.dias));
+  }
   for (const r of regrasCidade) base.dias.CIDADE.set(r.cidade_id, dias(r));
   for (const r of regrasBairro) base.dias.BAIRRO.set(r.bairro_id, dias(r));
-  for (const r of regrasRua) base.dias.RUA.set(r.rua_id, dias(r));
   return base;
 }
 
@@ -174,16 +186,16 @@ export async function cidadesDosItens(supabase: SupabaseClient, itens: Pick<Item
 
 async function assinaturasAtivas(supabase: SupabaseClient, cidadeIds: number[]): Promise<AssinaturaBase[]> {
   if (!cidadeIds.length) return [];
-  const rows = await selectTodos<{ id: number; dia_entrega: number | null; rua_id: number | null }>((de, ate) =>
+  const rows = await selectTodos<{ id: number; dia_entrega: number | null; dia_compra: number | null; rua_id: number | null }>((de, ate) =>
     supabase
       .from("assinatura")
-      .select("id, dia_entrega, rua_id, rua!inner(bairro!inner(cidade_id))")
+      .select("id, dia_entrega, dia_compra, rua_id, rua!inner(bairro!inner(cidade_id))")
       .eq("status", "ATIVA")
       .in("rua.bairro.cidade_id", cidadeIds)
       .order("id")
       .range(de, ate),
   );
-  return rows.filter((r) => r.rua_id != null).map((r) => ({ id: r.id, rua_id: r.rua_id!, dia_entrega: r.dia_entrega }));
+  return rows.filter((r) => r.rua_id != null).map((r) => ({ id: r.id, rua_id: r.rua_id!, dia_entrega: r.dia_entrega, dia_compra: r.dia_compra }));
 }
 
 // -----------------------------------------------------------------------------
@@ -280,7 +292,7 @@ export function mesclar(base: Base, atuais: ItemRascunho[], desejos: Desejo[]) {
 
 /** Impacto de um conjunto de itens (sem gravar). */
 export async function simularImpacto(supabase: SupabaseClient, itens: ItemRascunho[], cidadeIds: number[], base?: Base) {
-  const b = base ?? (await carregarBase(supabase, cidadeIds));
+  const b = base ?? (await carregarBase(supabase, cidadeIds, { ruaIds: ruasCitadas(itens) }));
   const assinaturas = await assinaturasAtivas(supabase, cidadeIds);
   return calcularImpacto(b, itens, assinaturas, diaIsoDe(hojeSP()));
 }
@@ -337,7 +349,7 @@ export async function simularEdicao(supabase: SupabaseClient, desejos: Desejo[],
     ...atuais,
     ...desejos.map((d) => ({ entidade_tipo: d.tipo, entidade_id: d.id })),
   ]);
-  const base = await carregarBase(supabase, cidadeIds);
+  const base = await carregarBase(supabase, cidadeIds, { ruaIds: [...ruasCitadas(atuais), ...ruasCitadas(desejos)], bairroIds: [bairroId] });
   const { mantidos, novos } = mesclar(base, atuais, desejos);
   const impactos = await simularImpacto(supabase, [...mantidos, ...novos], cidadeIds, base);
   const naArea = impactos.filter((i) => base.ruas.get(i.rua_id)?.bairro_id === bairroId);
@@ -357,7 +369,8 @@ export type EstadoRuaEdicao = EstadoArea & { segueBairro: boolean };
 
 /** Publicado e rascunho (publicado + itens pendentes) do bairro e das suas ruas. */
 export async function estadoEdicaoBairro(supabase: SupabaseClient, cidadeId: number, bairroId: number) {
-  const [{ publicacao, itens }, base] = await Promise.all([carregarRascunho(supabase), carregarBase(supabase, [cidadeId])]);
+  const { publicacao, itens } = await carregarRascunho(supabase);
+  const base = await carregarBase(supabase, [cidadeId], { ruaIds: ruasCitadas(itens), bairroIds: [bairroId] });
   const rascunho = aplicarItens(base, itens);
   const b = base.bairros.get(bairroId);
   if (!b) return null;
@@ -407,7 +420,7 @@ export async function salvarEdicao(supabase: SupabaseClient, email: string, dese
     supabase,
     desejos.map((d) => ({ entidade_tipo: d.tipo, entidade_id: d.id })),
   );
-  const base = await carregarBase(supabase, cidadeIds);
+  const base = await carregarBase(supabase, cidadeIds, { ruaIds: [...ruasCitadas(atuais), ...ruasCitadas(desejos)] });
   const { novos } = mesclar(base, atuais, desejos);
 
   // diff por área/tipo de item

@@ -8040,4 +8040,8 @@ select t.id, v.ini, v.fim from (values
   ('1343abb', '08579710', '08579730'),
   ('1343abb', '22793081', '22793081')
 ) as v(vtex_id, ini, fim) join public.tabela_frete t on t.vtex_id = v.vtex_id;
+-- CEP × política das ruas do cadastro (migration 20261222120000); sem ela, ignora.
+do $$ begin
+  if to_regprocedure('public.atualizar_cep_politica()') is not null then perform public.atualizar_cep_politica(); end if;
+end $$;
 commit;

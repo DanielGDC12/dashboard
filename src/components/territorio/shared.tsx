@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import type { BairroNode, CidadeNode, EstadoNode, Territorio } from "@/lib/territorio/data";
-import { formatCep, type AreaStatus } from "@/lib/territorio/status";
-import type { BuscaItem } from "./busca";
+import type { AreaStatus } from "@/lib/territorio/status";
+import type { EscopoBusca } from "@/app/(painel)/territorio/actions";
 import { Busca } from "./busca";
 import type { ChipOpcao, FiltroKey } from "./filtro";
 import type { Nivel } from "./level-bar";
@@ -14,10 +14,10 @@ export function TerritorioMain({ children }: { children: ReactNode }) {
 }
 
 /** Faixa da busca colada embaixo do mapa (Figma "mapsearch", 72 px). */
-export function MapaBusca({ itens, placeholder, dica }: { itens: BuscaItem[]; placeholder: string; dica: string }) {
+export function MapaBusca({ escopo, placeholder, dica }: { escopo: EscopoBusca; placeholder: string; dica: string }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-b-[10px] border border-borda bg-white p-3">
-      <Busca itens={itens} placeholder={placeholder} />
+      <Busca escopo={escopo} placeholder={placeholder} />
       <p className="hidden text-[13px] leading-[18.9px] text-texto-secundario md:block">{dica}</p>
     </div>
   );
@@ -104,33 +104,6 @@ export function nivelBairro(c: CidadeNode, b: BairroNode): Nivel {
     status: b.status,
     irmaos: c.bairros.map((x) => ({ nome: x.nome, href: x.href, status: x.status })),
   };
-}
-
-// ---------------------------------------------------------------------------
-// Índice da busca
-// ---------------------------------------------------------------------------
-export function buscaRuas(b: BairroNode, c: CidadeNode): BuscaItem[] {
-  return b.ruas.map((r) => ({
-    label: r.logradouro,
-    contexto: `${formatCep(r.cep)} · ${b.nome}, ${c.nome}`,
-    href: `${b.href}#rua-${r.id}`,
-    extra: r.cep,
-  }));
-}
-
-export function buscaCidade(c: CidadeNode): BuscaItem[] {
-  return c.bairros.flatMap((b) => [
-    { label: b.nome, contexto: `Bairro · ${c.nome} — ${c.uf}`, href: b.href },
-    ...buscaRuas(b, c),
-  ]);
-}
-
-export function buscaEstado(e: EstadoNode): BuscaItem[] {
-  return e.cidades.flatMap((c) => [{ label: c.nome, contexto: `Cidade · ${e.sigla}`, href: c.href }, ...buscaCidade(c)]);
-}
-
-export function buscaBrasil(t: Territorio): BuscaItem[] {
-  return t.estados.flatMap((e) => [{ label: e.nome, contexto: `Estado · ${e.sigla}`, href: e.href, extra: e.sigla }, ...buscaEstado(e)]);
 }
 
 // ---------------------------------------------------------------------------

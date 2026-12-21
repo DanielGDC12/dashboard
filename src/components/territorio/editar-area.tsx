@@ -1,5 +1,6 @@
 "use client";
 
+import { cortesDaArea, type PoliticaArea } from "@/lib/territorio/frete";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -34,6 +35,8 @@ export type EditarAreaProps = {
   cidadeAtiva: boolean;
   cidadeNome: string;
   diasCidade: number[];
+  /** políticas de envio ativas da UF (corte de cada dia) */
+  politicas: PoliticaArea[];
   bairro: {
     id: number;
     nome: string;
@@ -51,7 +54,7 @@ const iguais = (a: number[], b: number[]) => ordenar(a).join() === ordenar(b).jo
 const ruaIgual = (a: RuaForm, b: RuaForm) =>
   a.status === b.status && a.segueBairro === b.segueBairro && (a.segueBairro || iguais(a.dias, b.dias));
 
-export function EditarArea({ fecharHref, cidadeAtiva, cidadeNome, diasCidade, bairro, ruas }: EditarAreaProps) {
+export function EditarArea({ fecharHref, cidadeAtiva, cidadeNome, diasCidade, politicas, bairro, ruas }: EditarAreaProps) {
   const router = useRouter();
   const [area, setArea] = useState<AreaForm>(bairro.rascunho);
   const [form, setForm] = useState<Map<number, RuaForm>>(() => new Map(ruas.map((r) => [r.id, r.rascunho])));
@@ -195,8 +198,12 @@ export function EditarArea({ fecharHref, cidadeAtiva, cidadeNome, diasCidade, ba
                 </span>
                 <span>
                   <strong className="font-bold">Fechar {bairro.nome}?</strong> {plural(liberadas, "rua sai", "ruas saem")} da área e{" "}
-                  <strong className="font-bold">{plural(assinantesLiberados, "assinante fica", "assinantes ficam")}</strong> sem entrega a partir
-                  da vigência escolhida na publicação.
+                  <strong className="font-bold">{plural(assinantesLiberados, "assinante fica", "assinantes ficam")}</strong> sem entrega depois
+                  da publicação.{" "}
+                  {cortesDaArea(politicas, politicas[0]?.uf ?? "", bairro.publicado.dias).length > 0 &&
+                    `Vale o corte de cada dia: ${cortesDaArea(politicas, politicas[0]?.uf ?? "", bairro.publicado.dias)
+                      .map((c) => c.texto)
+                      .join("; ")}.`}
                 </span>
               </p>
               <div className="mt-3 flex justify-end gap-2.5">
@@ -238,6 +245,14 @@ export function EditarArea({ fecharHref, cidadeAtiva, cidadeNome, diasCidade, ba
                 onChange={(dias) => setArea((a) => ({ ...a, dias }))}
                 rotulo="Dias de entrega do bairro"
               />
+              {area.status === "ATIVO" && area.dias.length > 0 && politicas.length > 0 && (
+                <p className="mt-2 text-[13px] leading-[1.45] text-grafite">
+                  <span className="font-semibold">Corte:</span>{" "}
+                  {cortesDaArea(politicas, politicas[0].uf, area.dias)
+                    .map((c) => c.texto)
+                    .join(" · ")}
+                </p>
+              )}
               <p className="mt-2.5 text-[13px] leading-[1.45] text-texto-secundario">
                 {area.status === "INATIVO"
                   ? "Bairro fechado: nenhuma rua recebe entrega, mesmo as liberadas."

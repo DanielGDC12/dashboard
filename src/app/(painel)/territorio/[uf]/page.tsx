@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { getEstado, pico, topDias } from "@/lib/territorio/data";
+import { getEstado, getPoliticas, pico, topDias } from "@/lib/territorio/data";
+import { FreteCorte, KpiDiaFora } from "@/components/territorio/frete";
 import { diaCurto, diaNome, fmt, pct, plural } from "@/lib/territorio/status";
 import { AreaTable, FiltroChips, FiltroProvider, type Linha } from "@/components/territorio/filtro";
 import { DownloadIcon } from "@/components/territorio/icons";
@@ -17,7 +18,6 @@ import {
   PctCell,
   TerritorioMain,
   TerritorioSkeleton,
-  buscaEstado,
   chipOpcoes,
   nivelBrasil,
   nivelEstado,
@@ -27,7 +27,6 @@ import {
   KpiCard,
   KpiNote,
   KpiNumber,
-  LacunaNote,
   PageHead,
   PillLink,
   ProgressBar,
@@ -48,7 +47,7 @@ export default function TerritorioEstadoPage({ params }: PageProps<"/territorio/
 
 async function Estado({ params }: { params: PageProps<"/territorio/[uf]">["params"] }) {
   const { uf } = await params;
-  const r = await getEstado(uf);
+  const [r, politicas] = await Promise.all([getEstado(uf), getPoliticas()]);
   if (!r) notFound();
   const { t, estado } = r;
 
@@ -57,7 +56,7 @@ async function Estado({ params }: { params: PageProps<"/territorio/[uf]">["param
   const fechadas = estado.cidades.length - comEntrega.length;
   const top = topDias(estado.entregas, 2);
   const p = pico(estado.entregas);
-  const visao = visaoEstado(estado);
+  const visao = await visaoEstado(estado);
   const legenda = { liberado: "Liberada", parcial: "Parcial", fechado: "Fechada" };
   const cidades = [...estado.cidades].sort((a, b) => b.assinantes - a.assinantes || a.nome.localeCompare(b.nome));
 
@@ -136,10 +135,7 @@ async function Estado({ params }: { params: PageProps<"/territorio/[uf]">["param
           )}
           <KpiNote>{p ? `pico na ${diaNome(p.dia)} · ${fmt(estado.entregas.total)} na semana` : "nenhuma entrega prevista"}</KpiNote>
         </KpiCard>
-        <KpiCard label="Demanda fora da área" tone="atencao">
-          <KpiNumber>—</KpiNumber>
-          <KpiNote tone="atencao">fonte ainda não definida (Iota.Hub)</KpiNote>
-        </KpiCard>
+        <KpiDiaFora n={estado.diaFora} />
       </KpiGrid>
 
       <FiltroChips
@@ -161,7 +157,7 @@ async function Estado({ params }: { params: PageProps<"/territorio/[uf]">["param
             />
           )}
           <MapaBusca
-            itens={buscaEstado(estado)}
+            escopo={{ uf: estado.sigla }}
             placeholder="Buscar cidade, bairro, rua ou CEP"
             dica="Clique numa cidade para entrar nela"
           />
@@ -180,9 +176,8 @@ async function Estado({ params }: { params: PageProps<"/territorio/[uf]">["param
         }
       >
         <div className="mb-4">
-          <LacunaNote>
-            Frete, cut-off e capacidade por cidade ainda não existem no DER. A coluna entra quando a Iota.Hub definir a fonte.
-          </LacunaNote>
+          <FreteCorte politicas={politicas} uf={estado.sigla} dias={[]} />
+          <p className="mt-1 text-[13px] text-texto-secundario">Capacidade por cidade ainda não tem fonte.</p>
         </div>
         <AreaTable
           colunas={[

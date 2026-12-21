@@ -67,7 +67,7 @@ test("projeção: a cada 7 dias (WEEKLY 1), de quinta", () => {
     plano_id: "mantiqueira.assinatura.semanal",
     periodicidade: "WEEKLY",
     intervalo: 1,
-    dia_entrega: 4,
+    dia_compra: 4,
     proximo_ciclo: "2026-12-10",
     ultimo_ciclo: "2026-12-02", // 03/12 00:00 UTC = 02/12 21:00 em SP
     pula_proximo: false,
@@ -114,7 +114,7 @@ test("DAILY (\"21 day\") usa o dia da semana do próximo ciclo", () => {
   });
   const linha = projetarAssinatura(a21, "05415030", 1);
   assert.equal(linha.frequencia, "21_DIAS");
-  assert.equal(linha.dia_entrega, 1);
+  assert.equal(linha.dia_compra, 1);
 });
 
 test("auxiliares", () => {

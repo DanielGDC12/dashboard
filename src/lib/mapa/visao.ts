@@ -1,10 +1,11 @@
 import "server-only";
+import { createClient } from "@/lib/supabase/server";
 import type { BairroNode, CidadeNode, EstadoNode } from "@/lib/territorio/data";
 import type { AreaStatus } from "@/lib/territorio/status";
 import type { RotuloMapa, RuaMapa } from "@/components/territorio/mapa-territorio";
-import { pontoDoCep, temEntregaVtex } from "./ceps";
+import { pontoDoCep } from "./ceps";
 import { LIMITES_RMSP } from "./config";
-import { centroBairro, estadoNoMapa, limitesEm, municipioRmsp, statusPorCep5, type Limites } from "./rmsp";
+import { centroBairro, estadoNoMapa, limitesEm, municipioRmsp, statusPorCep5, type LngLat, type Limites } from "./rmsp";
 
 /*
  * Monta as props do MapaTerritorio para cada nível do Território.
@@ -25,30 +26,70 @@ export type VisaoMapa = {
 };
 
 /**
- * Ruas da visão cruzadas com a VTEX. Divergência = liberada no painel e fora das
- * tabelas de frete da VTEX, ou fechada no painel e com entrega na VTEX.
+ * Ruas do bairro cruzadas com a VTEX (dias do CEP nas políticas ativas da UF).
+ * Divergência = liberada no painel e fora das tabelas de frete da VTEX, ou
+ * fechada no painel e com entrega na VTEX.
  */
-function ruasMapa(bairros: BairroNode[], todas: boolean, hrefRua: (b: BairroNode, id: number) => string) {
+function ruasDoBairroNoMapa(bairro: BairroNode) {
   const ruas: RuaMapa[] = [];
   const div = { liberadasSemVtex: 0, fechadasComVtex: 0, semPosicao: 0 };
-  for (const b of bairros) {
-    for (const r of b.ruas) {
-      const vtex = temEntregaVtex(r.cep);
-      const divergente = r.liberada !== vtex;
-      if (divergente) {
-        if (r.liberada) div.liberadasSemVtex++;
-        else div.fechadasComVtex++;
-      }
-      if (!todas && !divergente) continue;
-      const ponto = pontoDoCep(r.cep);
-      if (!ponto) {
-        if (divergente) div.semPosicao++;
-        continue;
-      }
-      ruas.push({ id: r.id, nome: r.logradouro, cep: r.cep, liberada: r.liberada, vtex, divergente, ponto, href: hrefRua(b, r.id) });
+  for (const r of bairro.ruas) {
+    const vtex = r.vtexDias.length > 0;
+    const divergente = r.liberada !== vtex;
+    if (divergente) {
+      if (r.liberada) div.liberadasSemVtex++;
+      else div.fechadasComVtex++;
     }
+    const ponto = r.ponto ?? pontoDoCep(r.cep);
+    if (!ponto) {
+      if (divergente) div.semPosicao++;
+      continue;
+    }
+    ruas.push({ id: r.id, nome: r.logradouro, cep: r.cep, liberada: r.liberada, vtex, divergente, ponto, href: `#rua-${r.id}` });
   }
   return { ruas, divergencias: div };
+}
+
+type DivergenciaRow = {
+  rua_id: number;
+  bairro_id: number;
+  logradouro: string;
+  cep: string;
+  liberada: boolean;
+  vtex: boolean;
+  latitude: number | string | null;
+  longitude: number | string | null;
+};
+
+/** Status por CEP-5 e divergências Painel × VTEX das cidades (RPC no banco). */
+async function cruzamentoCidades(cidades: CidadeNode[]) {
+  const ids = cidades.map((c) => c.id);
+  const hrefBairro = new Map(cidades.flatMap((c) => c.bairros.map((b) => [b.id, b.href] as const)));
+  const supabase = await createClient();
+  const [cep5, divs] = await Promise.all([
+    supabase.rpc("territorio_cep5", { p_cidade_ids: ids }).range(0, 9999),
+    supabase.rpc("territorio_divergencias", { p_cidade_ids: ids }).range(0, 4999),
+  ]);
+  if (cep5.error) throw new Error(`[mapa] territorio_cep5: ${cep5.error.message}`);
+  if (divs.error) throw new Error(`[mapa] territorio_divergencias: ${divs.error.message}`);
+
+  const statusCep5: Record<string, [number, number]> = {};
+  for (const r of (cep5.data ?? []) as { cep5: string; liberadas: number; total: number }[]) statusCep5[r.cep5] = [r.liberadas, r.total];
+
+  const ruas: RuaMapa[] = [];
+  const divergencias = { liberadasSemVtex: 0, fechadasComVtex: 0, semPosicao: 0 };
+  for (const r of (divs.data ?? []) as DivergenciaRow[]) {
+    if (r.liberada) divergencias.liberadasSemVtex++;
+    else divergencias.fechadasComVtex++;
+    const ponto: LngLat | null = r.latitude != null && r.longitude != null ? [Number(r.longitude), Number(r.latitude)] : pontoDoCep(r.cep);
+    if (!ponto) {
+      divergencias.semPosicao++;
+      continue;
+    }
+    const href = hrefBairro.get(r.bairro_id);
+    ruas.push({ id: r.rua_id, nome: r.logradouro, cep: r.cep, liberada: r.liberada, vtex: r.vtex, divergente: true, ponto, href: href ? `${href}#rua-${r.rua_id}` : "#" });
+  }
+  return { statusCep5, ruas, divergencias };
 }
 
 function valor(status: AreaStatus, pct: number) {
@@ -66,11 +107,7 @@ function limitesDosPontos(pontos: [number, number][], padrao: Limites, folga = 0
   ];
 }
 
-function ruasDe(bairros: BairroNode[]) {
-  return bairros.flatMap((b) => b.ruas);
-}
-
-export function visaoEstado(estado: EstadoNode): VisaoMapa | null {
+export async function visaoEstado(estado: EstadoNode): Promise<VisaoMapa | null> {
   if (!estadoNoMapa(estado.sigla)) return null;
   const rotulos: RotuloMapa[] = [];
   let semPosicao = 0;
@@ -84,19 +121,14 @@ export function visaoEstado(estado: EstadoNode): VisaoMapa | null {
   }
   return {
     limites: LIMITES_RMSP,
-    statusCep5: statusPorCep5(estado.cidades.flatMap((c) => ruasDe(c.bairros))),
     rotulos,
     semPosicao,
     nivel: "cidades",
-    ...ruasMapa(
-      estado.cidades.flatMap((c) => c.bairros),
-      false,
-      (b, id) => `${b.href}#rua-${id}`,
-    ),
+    ...(await cruzamentoCidades(estado.cidades)),
   };
 }
 
-export function visaoCidade(cidade: CidadeNode): VisaoMapa | null {
+export async function visaoCidade(cidade: CidadeNode): Promise<VisaoMapa | null> {
   const m = municipioRmsp(cidade.slug, cidade.ibge);
   if (!m || !estadoNoMapa(cidade.uf)) return null;
   const rotulos: RotuloMapa[] = [];
@@ -112,11 +144,10 @@ export function visaoCidade(cidade: CidadeNode): VisaoMapa | null {
   return {
     // enquadra os bairros cadastrados; sem bairros com posição, o município inteiro
     limites: limitesDosPontos(rotulos.map((r) => r.posicao), m.limites),
-    statusCep5: statusPorCep5(ruasDe(cidade.bairros)),
     rotulos,
     semPosicao,
     nivel: "bairros",
-    ...ruasMapa(cidade.bairros, false, (b, id) => `${b.href}#rua-${id}`),
+    ...(await cruzamentoCidades([cidade])),
   };
 }
 
@@ -124,7 +155,7 @@ export function visaoBairro(cidade: CidadeNode, bairro: BairroNode): VisaoMapa |
   const m = municipioRmsp(cidade.slug, cidade.ibge);
   if (!m || !estadoNoMapa(cidade.uf)) return null;
   const p = centroBairro(m.nome, bairro.nome);
-  const cruzamento = ruasMapa([bairro], true, (_b, id) => `#rua-${id}`);
+  const cruzamento = ruasDoBairroNoMapa(bairro);
   const pontos = cruzamento.ruas.map((r) => r.ponto);
   const padrao = p ? limitesEm(p, 0.018) : m.limites;
   return {

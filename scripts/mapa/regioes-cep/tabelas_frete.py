@@ -324,6 +324,10 @@ def seed(tabelas: list[Tabela]) -> str:
         S.append("select t.id, v.ini, v.fim from (values")
         S.append(",\n".join(f"  ({sql_txt(c)}, {sql_txt(a)}, {sql_txt(b)})" for c, a, b in bloco))
         S.append(") as v(vtex_id, ini, fim) join public.tabela_frete t on t.vtex_id = v.vtex_id;")
+    S.append("-- CEP × política das ruas do cadastro (migration 20261222120000); sem ela, ignora.")
+    S.append("do $$ begin")
+    S.append("  if to_regprocedure('public.atualizar_cep_politica()') is not null then perform public.atualizar_cep_politica(); end if;")
+    S.append("end $$;")
     S.append("commit;")
     return "\n".join(S) + "\n"
 

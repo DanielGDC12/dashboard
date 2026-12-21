@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { getCidade, pico, topDias } from "@/lib/territorio/data";
+import { getCidade, getPoliticas, pico, topDias } from "@/lib/territorio/data";
+import { FreteCorte, KpiDiaFora } from "@/components/territorio/frete";
 import { diaCurto, diaNome, fmt, pct, plural } from "@/lib/territorio/status";
 import { DayFlags } from "@/components/territorio/day-flags";
 import { AreaTable, FiltroChips, FiltroProvider, type Linha } from "@/components/territorio/filtro";
@@ -18,7 +19,6 @@ import {
   PctCell,
   TerritorioMain,
   TerritorioSkeleton,
-  buscaCidade,
   chipOpcoes,
   nivelBrasil,
   nivelCidade,
@@ -54,7 +54,7 @@ export default function TerritorioCidadePage({ params }: PageProps<"/territorio/
 
 async function Cidade({ params }: { params: Params }) {
   const { uf, cidade: slug } = await params;
-  const r = await getCidade(uf, slug);
+  const [r, politicas] = await Promise.all([getCidade(uf, slug), getPoliticas()]);
   if (!r) notFound();
   const { t, estado, cidade } = r;
 
@@ -62,7 +62,7 @@ async function Cidade({ params }: { params: Params }) {
   const fechados = cidade.bairros.length - abertos;
   const top = topDias(cidade.entregas, 2);
   const p = pico(cidade.entregas);
-  const visao = visaoCidade(cidade);
+  const visao = await visaoCidade(cidade);
   const legenda = { liberado: "Liberado", parcial: "Parcial", fechado: "Fechado" };
   const bairros = [...cidade.bairros].sort(
     (a, b) => (a.zona?.nome ?? "~").localeCompare(b.zona?.nome ?? "~") || a.nome.localeCompare(b.nome),
@@ -115,6 +115,7 @@ async function Cidade({ params }: { params: Params }) {
           <span className="text-[14px] text-texto-secundario">sem regra da cidade</span>
         )}
       </div>
+      <FreteCorte politicas={politicas} uf={cidade.uf} dias={cidade.dias} apagado={cidade.status === "fechado"} />
 
       <KpiGrid>
         <KpiCard label="Área liberada">
@@ -143,10 +144,7 @@ async function Cidade({ params }: { params: Params }) {
           )}
           <KpiNote>{p ? `pico na ${diaNome(p.dia)} · ${fmt(cidade.entregas.total)} na semana` : "nenhuma entrega prevista"}</KpiNote>
         </KpiCard>
-        <KpiCard label="Demanda fora da área" tone="atencao">
-          <KpiNumber>—</KpiNumber>
-          <KpiNote tone="atencao">fonte ainda não definida (Iota.Hub)</KpiNote>
-        </KpiCard>
+        <KpiDiaFora n={cidade.diaFora} />
       </KpiGrid>
 
       <FiltroChips
@@ -166,7 +164,7 @@ async function Cidade({ params }: { params: Params }) {
               rotulosLegenda={legenda}
             />
           )}
-          <MapaBusca itens={buscaCidade(cidade)} placeholder="Buscar bairro, rua ou CEP" dica="Clique num bairro para entrar nele" />
+          <MapaBusca escopo={{ cidadeId: cidade.id }} placeholder="Buscar bairro, rua ou CEP" dica="Clique num bairro para entrar nele" />
         </div>
       </MapaFocoProvider>
 
