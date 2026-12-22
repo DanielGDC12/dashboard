@@ -25,11 +25,13 @@ export type Nivel = {
 export function LevelBar({
   niveis,
   proximo,
+  proximoDica = "Escolha no mapa ou na lista",
   acoes,
 }: {
   niveis: Nivel[];
   /** rótulo do próximo nível (ESTADO, CIDADE, BAIRRO) */
   proximo?: string;
+  proximoDica?: string;
   acoes?: ReactNode;
 }) {
   return (
@@ -50,7 +52,7 @@ export function LevelBar({
               <ChevronRightIcon className="size-4 shrink-0 text-texto-secundario" />
               <div className="flex h-[86.5px] shrink-0 flex-col whitespace-nowrap justify-center rounded-[10px] border border-dashed border-borda bg-white px-[13px] text-texto-secundario">
                 <span className="text-[11px] font-bold uppercase leading-4 tracking-[0.6px]">{proximo}</span>
-                <span className="mt-1 text-[14px] font-semibold leading-[20.3px]">Escolha no mapa ou na lista</span>
+                <span className="mt-1 text-[14px] font-semibold leading-[20.3px]">{proximoDica}</span>
               </div>
             </li>
           )}

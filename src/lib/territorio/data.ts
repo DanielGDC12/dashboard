@@ -3,7 +3,8 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth/dal";
 import { pct, slugify, statusFrom, type AreaStatus } from "./status";
-import { ciclosNaSemana, type CicloBase } from "@/lib/assinaturas/ciclos";
+import { diaIso, entregasNoPeriodo, somarDias, type EntregaBase, type Janelas } from "@/lib/assinaturas/entregas";
+import type { EntregasDoDia } from "@/lib/inicio/agenda";
 import type { PoliticaArea } from "./frete";
 
 /*
@@ -13,7 +14,7 @@ import type { PoliticaArea } from "./frete";
  * real (~123 mil ruas, migration 20261222120000), as contagens vêm agregadas
  * por bairro do banco (RPC territorio_bairros) e as ruas só são lidas na página
  * do bairro (RPC territorio_ruas). As entregas da semana continuam em TS, a
- * partir dos ciclos das assinaturas ativas.
+ * partir dos ciclos das assinaturas ativas e das janelas das políticas de envio.
  */
 
 export type Entregas = {
@@ -89,6 +90,8 @@ export type Territorio = {
   estados: EstadoNode[];
   brasil: Omit<Agregado, "id" | "ativo"> & { ruasAtendidas: number };
   semana: { inicio: string; fim: string };
+  /** entregas previstas de hoje até daqui a 6 dias, por data e UF */
+  proximos: EntregasDoDia[];
 };
 
 // ---------------------------------------------------------------------------
@@ -98,22 +101,10 @@ function hojeSP() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 }
 
-function addDias(iso: string, n: number) {
-  const d = new Date(`${iso}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
-
-/** 1 = segunda … 7 = domingo */
-function diaIso(iso: string) {
-  const dow = new Date(`${iso}T12:00:00Z`).getUTCDay();
-  return dow === 0 ? 7 : dow;
-}
-
 export function semanaAtual() {
   const hoje = hojeSP();
-  const inicio = addDias(hoje, 1 - diaIso(hoje));
-  return { hoje, inicio, fim: addDias(inicio, 6) };
+  const inicio = somarDias(hoje, 1 - diaIso(hoje));
+  return { hoje, inicio, fim: somarDias(inicio, 6) };
 }
 
 // ---------------------------------------------------------------------------
@@ -171,7 +162,7 @@ export type RegraRow = {
   regra_entrega_dia: { dia_semana: number }[];
 };
 /** Assinatura ativa: só o bairro da rua, plano e ciclos (sem dados pessoais nem pedidos). */
-export type AssinaturaRow = CicloBase & { rua_id: number | null; rua: { bairro_id: number } | null };
+export type AssinaturaRow = EntregaBase & { rua_id: number | null; rua: { bairro_id: number } | null };
 
 const novaEntrega = (): Entregas => ({ total: 0, porDia: [0, 0, 0, 0, 0, 0, 0] });
 function somaEntregas(alvo: Entregas, e: Entregas) {
@@ -186,6 +177,7 @@ export type TerritorioRows = {
   bairros: BairroAgregadoRow[];
   regras: RegraRow[];
   assinaturas: AssinaturaRow[];
+  politicas: PoliticaArea[];
 };
 
 /**
@@ -198,7 +190,7 @@ export const getTerritorio = cache(async (): Promise<Territorio> => {
   const semana = semanaAtual();
   const { hoje } = semana;
 
-  const [estados, cidades, zonas, bairros, regras, assinaturas] = await Promise.all([
+  const [estados, cidades, zonas, bairros, regras, assinaturas, politicas] = await Promise.all([
     fetchAll<EstadoRow>("estado", (a, b) =>
       supabase.from("estado").select("id, nome, sigla, status").order("nome").range(a, b),
     ),
@@ -220,28 +212,52 @@ export const getTerritorio = cache(async (): Promise<Territorio> => {
     fetchAll<AssinaturaRow>("assinatura", (a, b) =>
       supabase
         .from("assinatura")
-        .select("rua_id, periodicidade, intervalo, proximo_ciclo, ultimo_ciclo, pula_proximo, rua!inner(bairro_id)")
+        .select("rua_id, periodicidade, intervalo, proximo_ciclo, ultimo_ciclo, pula_proximo, dia_entrega, rua!inner(bairro_id)")
         .eq("status", "ATIVA")
         .not("rua_id", "is", null)
         .order("id")
         .range(a, b),
     ),
+    getPoliticas(),
   ]);
 
-  return montarTerritorio({ estados, cidades, zonas, bairros, regras, assinaturas }, semana);
+  return montarTerritorio({ estados, cidades, zonas, bairros, regras, assinaturas, politicas }, semana);
 });
 
 /** Agregação pura (sem I/O): linhas do banco → árvore Brasil › Estado › Cidade › Bairro › Rua. */
-export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string; fim: string }): Territorio {
-  const { estados, cidades, zonas, bairros, regras, assinaturas } = rows;
-  const { inicio, fim } = semana;
+export function montarTerritorio(rows: TerritorioRows, semana: { hoje: string; inicio: string; fim: string }): Territorio {
+  const { estados, cidades, zonas, bairros, regras, assinaturas, politicas } = rows;
+  const { hoje, inicio, fim } = semana;
 
-  // ---- entregas da semana por bairro = ciclos previstos pela frequência do plano
+  // ---- janelas de envio por UF (dia de entrega → dia da janela) e UF de cada bairro
+  const janelasPorUf = new Map<string, Janelas>();
+  for (const p of politicas) {
+    if (!p.janelaDia) continue;
+    const j = janelasPorUf.get(p.uf) ?? new Map<number, number>();
+    j.set(p.dia, p.janelaDia);
+    janelasPorUf.set(p.uf, j);
+  }
+  const siglaPorEstado = new Map(estados.map((e) => [e.id, e.sigla]));
+  const ufPorCidade = new Map(cidades.map((c) => [c.id, siglaPorEstado.get(c.estado_id)]));
+  const ufPorBairro = new Map(bairros.map((b) => [b.bairro_id, ufPorCidade.get(b.cidade_id)]));
+
+  // ---- entregas por bairro (semana) e por data (próximos 7 dias): ciclos previstos
+  //      pela frequência do plano, na data em que são entregues
+  const proximos: EntregasDoDia[] = Array.from({ length: 7 }, (_, i) => ({ data: somarDias(hoje, i), total: 0, porUf: {} }));
+  const proximoPorData = new Map(proximos.map((d) => [d.data, d]));
+  const ultimoDia = proximos[6].data;
   const entregasPorBairro = new Map<number, Entregas>();
   for (const a of assinaturas) {
     const bairroId = a.rua?.bairro_id;
     if (bairroId == null) continue;
-    for (const data of ciclosNaSemana(a, inicio, fim)) {
+    const uf = ufPorBairro.get(bairroId);
+    for (const data of entregasNoPeriodo(a, inicio, ultimoDia, uf ? janelasPorUf.get(uf) : undefined)) {
+      const prox = proximoPorData.get(data);
+      if (prox && uf) {
+        prox.total += 1;
+        prox.porUf[uf] = (prox.porUf[uf] ?? 0) + 1;
+      }
+      if (data > fim) continue;
       const e = entregasPorBairro.get(bairroId) ?? novaEntrega();
       e.total += 1;
       e.porDia[diaIso(data) - 1] += 1;
@@ -396,6 +412,7 @@ export function montarTerritorio(rows: TerritorioRows, semana: { inicio: string;
       entregas: brasilEntregas,
     },
     semana: { inicio, fim },
+    proximos,
   };
 }
 

@@ -7,7 +7,7 @@ import { MapaRotulo } from "./filtro";
 /*
  * Mapa ilustrativo (Figma "gmap": 1062 × 480, fundo #F1EFEA, base OpenStreetMap).
  *
- * As bases vêm do Figma › Assets (mapa/09-brasil, mapa/14-estado-sp, …),
+ * As bases vêm do Figma › Assets (mapa/14-estado-sp, …),
  * exportadas como SVG SEM o grupo de textos para `public/mapas/<arquivo>`.
  * Os rótulos são desenhados aqui, com os números do banco, nas posições do
  * layout (% da arte de 1060 × 508,8). Sem a arte, o mapa mostra um mosaico
@@ -24,20 +24,8 @@ type MapaConfig = {
   pontos: Record<string, Ponto>;
 };
 
-/** Centro dos rótulos, em % da arte (Figma 02a e 02b). */
+/** Centro dos rótulos, em % da arte (Figma 02b). */
 export const MAPAS: Record<string, MapaConfig> = {
-  brasil: {
-    arquivo: "mapas/brasil.svg",
-    figma: "mapa/09-brasil",
-    escala: "200 km",
-    pontos: {
-      SP: { x: 38.3, y: 47.3 },
-      RJ: { x: 69.1, y: 49.4 },
-      MG: { x: 54.1, y: 20.2 },
-      PR: { x: 17.6, y: 78.5 },
-      ES: { x: 79.1, y: 37.3 },
-    },
-  },
   "estado:SP": {
     arquivo: "mapas/estado-sp.svg",
     figma: "mapa/14-estado-sp",
