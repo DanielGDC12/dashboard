@@ -1,0 +1,8 @@
+{
+  "type": "Feature",
+  "properties": { "nome": "Rio de Janeiro, Niterói e São Gonçalo (aproximada por retângulo)" },
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [[[-43.85, -23.12], [-42.85, -23.12], [-42.85, -22.7], [-43.85, -22.7], [-43.85, -23.12]]]
+  }
+}

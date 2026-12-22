@@ -11,7 +11,7 @@ import {
   type AddProtocolAction,
 } from "maplibre-gl";
 import { Protocol } from "pmtiles";
-import { MAPA_LIMITES, MAPLIBRE_WORKER_URL } from "@/lib/mapa/config";
+import { MAPLIBRE_WORKER_URL, REGIOES, type RegiaoId } from "@/lib/mapa/config";
 import { FONTE_BASE, estiloBase } from "@/lib/mapa/estilo";
 
 export type MapaBaseStatus = "carregando" | "ok" | "erro";
@@ -27,8 +27,11 @@ function prepararMapLibre() {
 /**
  * Mapa base (MapLibre + PMTiles). Só o fundo; as camadas do painel
  * (regiões de CEP, ruas) entram depois sobre este componente.
+ * A região define o arquivo e os limites do mapa e só vale na criação:
+ * para trocá-la, monte de novo (key).
  */
 export function MapaBase({
+  regiao,
   centro,
   zoom,
   limites,
@@ -37,6 +40,7 @@ export function MapaBase({
   className = "",
   children,
 }: {
+  regiao: RegiaoId;
   centro?: [number, number];
   zoom?: number;
   /** enquadramento inicial (tem precedência sobre centro/zoom) */
@@ -67,12 +71,12 @@ export function MapaBase({
 
     const m = new MapLibreMap({
       container: container.current,
-      style: estiloBase(),
+      style: estiloBase(regiao),
       ...(limites ? { bounds: limites, fitBoundsOptions: { padding: 24 } } : { center: centro, zoom }),
       minZoom: 7,
       // mapa no meio de uma página longa: a rolagem rola a página; zoom com Ctrl/⌘ + rolagem
       cooperativeGestures: true,
-      maxBounds: MAPA_LIMITES,
+      maxBounds: REGIOES[regiao].limites,
       attributionControl: { compact: true },
     });
     m.addControl(new NavigationControl({ showCompass: false }), "top-right");
@@ -107,7 +111,7 @@ export function MapaBase({
       m.remove();
       mapa.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- centro/zoom iniciais; mudanças vão pelo flyTo abaixo
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- região e centro/zoom iniciais; mudanças vão pelo flyTo abaixo
   }, []);
 
   // Troca de região (chave em texto: arrays novos a cada render não disparam o efeito)

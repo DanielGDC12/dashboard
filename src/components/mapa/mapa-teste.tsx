@@ -15,9 +15,8 @@ export function MapaTeste() {
   const [regiao, setRegiao] = useState<RegiaoId>("sp");
   const [status, setStatus] = useState<MapaBaseStatus>("carregando");
   const onStatus = useCallback((s: MapaBaseStatus) => setStatus(s), []);
-  // Fallback: o estado pode guardar uma região que saiu do config (ex.: "rj" após hot reload)
   const ids = Object.keys(REGIOES) as RegiaoId[];
-  const r = REGIOES[regiao] ?? REGIOES[ids[0]];
+  const r = REGIOES[regiao];
 
   return (
     <div className="flex flex-col gap-3">
@@ -43,13 +42,15 @@ export function MapaTeste() {
       </div>
 
       <MapaBase
+        key={r.nome}
+        regiao={regiao}
         centro={r.centro}
         zoom={r.zoom}
         onStatus={onStatus}
         className="h-[560px] rounded-[10px] border border-borda"
       />
 
-      <p className="break-all font-mono text-[11px] text-texto-secundario">{MAPA_PMTILES_URL}</p>
+      <p className="break-all font-mono text-[11px] text-texto-secundario">{MAPA_PMTILES_URL[regiao]}</p>
     </div>
   );
 }

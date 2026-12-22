@@ -1,30 +1,30 @@
 """
-Etapa 2 — gera as regiões de CEP-5 da RMSP e a cobertura de entrega na VTEX.
+Etapa 2 — gera as regiões de CEP-5 de uma região do mapa (regioes.py) e a cobertura de entrega na VTEX.
 
 Uso (a partir da raiz do repo, depois de extrair_cnefe.py e tabelas_frete.py):
-    python3 scripts/mapa/regioes-cep/gerar_regioes.py [.dados/cnefe-rmsp.pkl]
+    python3 scripts/mapa/regioes-cep/gerar_regioes.py [--regiao rmsp|rj] [--pkl .dados/cnefe-<regiao>.pkl]
 
 Como funciona:
   * Cada célula H3 (res. 10) recebe o CEP-5 com mais endereços dentro dela;
     buracos pequenos (ruas, praças) são preenchidos pela maioria dos vizinhos.
   * As células de cada CEP-5 são dissolvidas num (multi)polígono e simplificadas.
   * Cobertura VTEX de cada CEP-5 = fatia dos endereços (CNEFE) cujo CEP-8 está em
-    alguma faixa das tabelas de frete (faixas-cep-vtex.csv; vale a união).
+    alguma faixa das tabelas de frete (faixas-cep-vtex.csv; vale a união das tabelas da UF).
 
 Saídas:
-  * public/mapas/cep5-rmsp.geojson (estático, lido pelo mapa) — CEP-5 com município,
+  * public/mapas/cep5-<regiao>.geojson (estático, lido pelo mapa) — CEP-5 com município,
     nº de endereços, cobertura e tabelas que cobrem;
-  * src/lib/mapa/dados/rmsp-meta.json (lido no servidor) — municípios (centro, limites),
+  * src/lib/mapa/dados/<regiao>-meta.json (lido no servidor) — municípios (centro, limites),
     localidades (bairros) e o resumo da cobertura;
-  * src/lib/mapa/dados/ceps-rmsp.json (servidor) — por CEP-5: limites e ponto médio de cada CEP-8
+  * src/lib/mapa/dados/ceps-<regiao>.json (servidor) — por CEP-5: limites e ponto médio de cada CEP-8
     (busca por CEP e ruas no mapa);
-  * src/lib/mapa/dados/faixas-vtex.json (servidor) — faixas de cada tabela, já juntas.
+  * src/lib/mapa/dados/faixas-vtex.json (servidor) — faixas já juntas, por UF e tabela (todas as regiões).
 Requer: pip install h3 shapely
 """
+import argparse
 import csv
 import json
 import pickle
-import sys
 import unicodedata
 from bisect import bisect_right
 from collections import Counter, defaultdict
@@ -34,7 +34,7 @@ import h3
 from shapely.geometry import MultiPolygon, mapping, shape
 from shapely.ops import unary_union
 
-from rmsp import MUNICIPIOS
+from regioes import REGIOES
 
 AQUI = Path(__file__).parent
 RAIZ = AQUI.parents[2]
@@ -43,7 +43,6 @@ SAIDA_META = RAIZ / "src" / "lib" / "mapa" / "dados"
 
 SIMPLIFICA = 0.00025  # graus (~25 m)
 CASAS = 4  # ~10 m
-MIN_LOCALIDADE = 300  # endereços para uma localidade (bairro) entrar no meta
 
 
 def slug(txt: str) -> str:
@@ -74,11 +73,12 @@ def juntar(faixas):
 
 
 def carregar_faixas():
-    por_tabela = defaultdict(list)
+    """uf → tabela → (inícios, fins)"""
+    por_uf = defaultdict(lambda: defaultdict(list))
     with open(AQUI / "faixas-cep-vtex.csv", encoding="utf-8") as f:
         for r in csv.DictReader(f):
-            por_tabela[r["tabela"]].append((int(r["cep_inicio"]), int(r["cep_fim"])))
-    return {t: juntar(fx) for t, fx in sorted(por_tabela.items())}
+            por_uf[r["uf"]][r["tabela"]].append((int(r["cep_inicio"]), int(r["cep_fim"])))
+    return {uf: {t: juntar(fx) for t, fx in sorted(ts.items())} for uf, ts in sorted(por_uf.items())}
 
 
 def cobre(idx, cep: int) -> bool:
@@ -87,9 +87,11 @@ def cobre(idx, cep: int) -> bool:
     return i >= 0 and cep <= fins[i]
 
 
-def main(pkl: str) -> None:
+def main(regiao: str, pkl: str) -> None:
     d = pickle.load(open(pkl, "rb"))
-    tabelas = carregar_faixas()
+    municipios_regiao = REGIOES[regiao].municipios
+    faixas = carregar_faixas()
+    tabelas = faixas[REGIOES[regiao].uf]
 
     # --- CEP-8 → coberto? ; agregados por CEP-5 ------------------------------
     cep5_n = Counter()
@@ -140,24 +142,25 @@ def main(pkl: str) -> None:
         mun = cep5_mun[c5].most_common(1)[0][0] if cep5_mun[c5] else None
         props = {
             "cep5": c5,
-            "municipio": MUNICIPIOS.get(mun, ""),
+            "municipio": municipios_regiao.get(mun, ""),
             "n": cep5_n[c5],
             "cobertura": round(cep5_coberto[c5] / n, 3),
         }
         if cep5_tabelas[c5]:
             props["tabelas"] = ",".join(sorted(cep5_tabelas[c5]))
         feats.append({"type": "Feature", "id": int(c5), "properties": props, "geometry": arred(geom)})
-        x0, y0, x1, y1 = geom.bounds
+        corte = REGIOES[regiao].fatia_min_limites * maior
+        x0, y0, x1, y1 = unary_union([p for p in partes if p.area >= corte]).simplify(SIMPLIFICA).bounds if corte else geom.bounds
         limites_cep5[c5] = [round(x0, 4), round(y0, 4), round(x1, 4), round(y1, 4)]
 
     SAIDA.mkdir(parents=True, exist_ok=True)
-    with open(SAIDA / "cep5-rmsp.geojson", "w", encoding="utf-8") as f:
+    with open(SAIDA / f"cep5-{regiao}.geojson", "w", encoding="utf-8") as f:
         json.dump({"type": "FeatureCollection", "features": feats}, f, ensure_ascii=False, separators=(",", ":"))
 
     # --- meta -----------------------------------------------------------------
     municipios = {}
     for cod, (n, sla, slo, la0, lo0, la1, lo1) in d["mun"].items():
-        nome = MUNICIPIOS[cod]
+        nome = municipios_regiao[cod]
         municipios[slug(nome)] = {
             "ibge": cod,
             "nome": nome,
@@ -167,8 +170,8 @@ def main(pkl: str) -> None:
         }
     localidades = defaultdict(dict)
     for (cod, nome), (n, sla, slo) in d["local"].items():
-        if n >= MIN_LOCALIDADE:
-            localidades[slug(MUNICIPIOS[cod])][slug(nome)] = [round(slo / n, 5), round(sla / n, 5), n]
+        if n >= REGIOES[regiao].min_localidade:
+            localidades[slug(municipios_regiao[cod])][slug(nome)] = [round(slo / n, 5), round(sla / n, 5), n]
 
     total = sum(cep5_n.values())
     cobertos = sum(cep5_coberto.values())
@@ -180,7 +183,7 @@ def main(pkl: str) -> None:
         "cep5Parcial": sum(1 for f in feats if 0 < f["properties"]["cobertura"] < 0.995),
     }
     SAIDA_META.mkdir(parents=True, exist_ok=True)
-    with open(SAIDA_META / "rmsp-meta.json", "w", encoding="utf-8") as f:
+    with open(SAIDA_META / f"{regiao}-meta.json", "w", encoding="utf-8") as f:
         json.dump(
             {
                 "fonte": "IBGE, CNEFE 2022 (endereços) · tabelas de frete da VTEX (CEPs de entrega)",
@@ -207,17 +210,21 @@ def main(pkl: str) -> None:
             c.setdefault("x", []).append(cep8[5:])
         else:
             c["p"][cep8[5:]] = [x, y]
-        c["m"] = MUNICIPIOS.get(mun, "")
-    with open(SAIDA_META / "ceps-rmsp.json", "w", encoding="utf-8") as f:
+        c["m"] = municipios_regiao.get(mun, "")
+    with open(SAIDA_META / f"ceps-{regiao}.json", "w", encoding="utf-8") as f:
         json.dump(ceps, f, ensure_ascii=False, separators=(",", ":"))
     with open(SAIDA_META / "faixas-vtex.json", "w", encoding="utf-8") as f:
-        json.dump({t: [[a, b] for a, b in zip(*idx)] for t, idx in tabelas.items()}, f, separators=(",", ":"))
+        json.dump({uf: {t: [[a, b] for a, b in zip(*idx)] for t, idx in ts.items()} for uf, ts in faixas.items()}, f, separators=(",", ":"))
 
     print(f"{len(feats)} CEP-5 · {total:,} endereços · com entrega VTEX {cobertos / total:.1%}")
     print(f"  CEP-5 com entrega total: {vtex['cep5Total']} · parcial: {vtex['cep5Parcial']}")
-    for p in (SAIDA / "cep5-rmsp.geojson", SAIDA_META / "rmsp-meta.json", SAIDA_META / "ceps-rmsp.json", SAIDA_META / "faixas-vtex.json"):
+    for p in (SAIDA / f"cep5-{regiao}.geojson", SAIDA_META / f"{regiao}-meta.json", SAIDA_META / f"ceps-{regiao}.json", SAIDA_META / "faixas-vtex.json"):
         print(p.name, f"{p.stat().st_size / 1e6:.2f} MB")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else str(RAIZ / ".dados" / "cnefe-rmsp.pkl"))
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--regiao", choices=list(REGIOES), default="rmsp")
+    ap.add_argument("--pkl", help="padrão: .dados/cnefe-<regiao>.pkl")
+    a = ap.parse_args()
+    main(a.regiao, a.pkl or str(RAIZ / ".dados" / f"cnefe-{a.regiao}.pkl"))

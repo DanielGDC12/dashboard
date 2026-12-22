@@ -159,7 +159,7 @@ export function Busca({ escopo, placeholder }: { escopo: EscopoBusca; placeholde
                 <span className="flex min-w-0 flex-col">
                   <span className="font-mono text-[15px] font-semibold text-grafite">CEP {r.consulta.formatado}</span>
                   <span className="truncate text-[13px] text-texto-secundario">
-                    {r.consulta.municipio ?? "Fora da Grande SP"}
+                    {r.consulta.municipio ?? "Fora da área do mapa"}
                     {r.consulta.vtex.tabelas.length > 0 && ` · tabela ${r.consulta.vtex.tabelas.join(", ")}`}
                     {mapaFoco && r.consulta.limites && " · ver no mapa"}
                   </span>

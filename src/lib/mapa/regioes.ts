@@ -1,45 +1,39 @@
 import "server-only";
-import meta from "./dados/rmsp-meta.json";
+import metaRj from "./dados/rj-meta.json";
+import metaSp from "./dados/rmsp-meta.json";
 import { slugify } from "@/lib/territorio/status";
+import type { RegiaoId } from "./config";
 
 /*
- * Metadados da Grande São Paulo para o mapa do Território, gerados com as regiões
- * de CEP (scripts/mapa/regioes-cep/gerar_regioes.py): municípios (centro e
- * limites), localidades/bairros do CNEFE e o resumo da cobertura de entrega na VTEX.
+ * Metadados das regiões do mapa do Território (Grande SP; Rio, Niterói e São
+ * Gonçalo), gerados com as regiões de CEP (scripts/mapa/regioes-cep/gerar_regioes.py):
+ * municípios (centro e limites) e localidades/bairros do CNEFE.
  * Lido só no servidor; o client recebe apenas o que a visão usa.
  */
 
 export type LngLat = [number, number];
 export type Limites = [LngLat, LngLat];
 
-export type CoberturaVtex = {
-  /** códigos das tabelas de frete importadas */
-  tabelas: string[];
-  enderecos: number;
-  cobertos: number;
-  cep5Total: number;
-  cep5Parcial: number;
-};
-
 type Municipio = { ibge: number; nome: string; centro: LngLat; limites: Limites; enderecos: number };
 
-const MUNICIPIOS = meta.municipios as unknown as Record<string, Municipio>;
-const LOCALIDADES = meta.localidades as unknown as Record<string, Record<string, [number, number, number]>>;
+const MUNICIPIOS = { ...metaSp.municipios, ...metaRj.municipios } as unknown as Record<string, Municipio>;
+const LOCALIDADES = { ...metaSp.localidades, ...metaRj.localidades } as unknown as Record<
+  string,
+  Record<string, [number, number, number]>
+>;
 
-export const COBERTURA_VTEX = meta.vtex as CoberturaVtex;
-export const FONTE_REGIOES = meta.fonte;
-
-/** Município da RMSP pelo slug da cidade do DER (ou pelo código IBGE). */
-export function municipioRmsp(slug: string, ibge?: string | number) {
+/** Município coberto pelo mapa, pelo slug da cidade do DER (ou pelo código IBGE). */
+export function municipioNoMapa(slug: string, ibge?: string | number) {
   const m = MUNICIPIOS[slugify(slug)];
   if (m) return m;
   if (ibge) return Object.values(MUNICIPIOS).find((x) => String(x.ibge) === String(ibge)) ?? null;
   return null;
 }
 
-/** O mapa MapLibre cobre o estado? Hoje só SP (Grande São Paulo). */
-export function estadoNoMapa(sigla: string) {
-  return sigla.toUpperCase() === "SP";
+/** Região do mapa MapLibre que cobre o estado (null = sem mapa). */
+export function regiaoDoEstado(sigla: string): RegiaoId | null {
+  const uf = sigla.toUpperCase();
+  return uf === "SP" ? "sp" : uf === "RJ" ? "rj" : null;
 }
 
 /** Centro de um bairro pelo nome (localidade do CNEFE, mesma grafia sem acento). */

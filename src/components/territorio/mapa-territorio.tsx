@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useRouter } from "next/navigation";
 import type {
   ExpressionSpecification,
@@ -10,7 +10,7 @@ import type {
   MapLayerMouseEvent,
 } from "maplibre-gl";
 import { MapaBase } from "@/components/mapa/mapa-base";
-import { REGIOES_CEP_URL } from "@/lib/mapa/config";
+import { REGIOES, type RegiaoId } from "@/lib/mapa/config";
 import { ANTES_DOS_ROTULOS, FONTE_TEXTO, FONTE_TEXTO_FORTE } from "@/lib/mapa/estilo";
 import { fmt, formatCep, statusLabel, type AreaStatus } from "@/lib/territorio/status";
 import { VtexTag } from "./vtex";
@@ -21,7 +21,7 @@ import { useMapaFoco } from "./mapa-foco";
  * Mapa do Território (MapLibre + base PMTiles) para Estado, Cidade e Bairro.
  *
  * Camadas sobre a base:
- *  · Regiões de CEP-5 da Grande SP (IBGE/CNEFE 2022), estáticas em REGIOES_CEP_URL.
+ *  · Regiões de CEP-5 da Grande SP ou do Rio (IBGE/CNEFE 2022), estáticas em REGIOES[regiao].regioesCepUrl.
  *  · Aba "Áreas de entrega": CEP-5 coloridos pelo status das ruas do DER (rua.cep).
  *  · Aba "CEPs na VTEX": CEP-5 pela fatia dos endereços com entrega na VTEX
  *    (faixas das tabelas de frete exportadas da VTEX; vale a união das tabelas).
@@ -105,7 +105,13 @@ function statusDoCep(liberadas: number, total: number): AreaStatus {
   return liberadas >= total ? "liberado" : "parcial";
 }
 
-export function MapaTerritorio({
+/** Trocar de região (SP ↔ RJ) monta um mapa novo: base, limites e regiões de CEP são outros. */
+export function MapaTerritorio(props: ComponentProps<typeof MapaDaRegiao>) {
+  return <MapaDaRegiao key={props.regiao} {...props} />;
+}
+
+function MapaDaRegiao({
+  regiao,
   limites,
   statusCep5,
   rotulos,
@@ -116,6 +122,7 @@ export function MapaTerritorio({
   ruas = [],
   divergencias,
 }: {
+  regiao: RegiaoId;
   limites: [[number, number], [number, number]];
   /** CEP-5 → [ruas liberadas, ruas] do DER nesta visão */
   statusCep5: Record<string, [number, number]>;
@@ -158,7 +165,7 @@ export function MapaTerritorio({
 
   const onPronto = useCallback(
     (m: MapLibreMap) => {
-      m.addSource(FONTE_CEP, { type: "geojson", data: REGIOES_CEP_URL, attribution: "IBGE · CNEFE 2022" });
+      m.addSource(FONTE_CEP, { type: "geojson", data: REGIOES[regiao].regioesCepUrl, attribution: "IBGE · CNEFE 2022" });
       m.addSource(FONTE_ROTULOS, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       m.addSource(FONTE_RUAS, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       m.addSource(FONTE_FOCO, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -421,7 +428,7 @@ export function MapaTerritorio({
     });
   }, [mapa, rotulos, ruas]);
 
-  // CEP em foco: voa até ele, marca o ponto e contorna o CEP-5
+  // CEP em foco: se for desta região, voa até ele, marca o ponto e contorna o CEP-5
   useEffect(() => {
     if (!mapa) return;
     (mapa.getSource(FONTE_FOCO) as GeoJSONSource | undefined)?.setData({
@@ -429,8 +436,8 @@ export function MapaTerritorio({
       features: foco?.ponto ? [{ type: "Feature", geometry: { type: "Point", coordinates: foco.ponto }, properties: {} }] : [],
     });
     mapa.setFilter("foco-cep5", ["==", ["get", "cep5"], foco?.cep5 ?? ""]);
-    if (foco?.limites) mapa.fitBounds(foco.limites, { padding: 70, maxZoom: 15.5, essential: true });
-  }, [mapa, foco]);
+    if (foco?.limites && foco.regiao === regiao) mapa.fitBounds(foco.limites, { padding: 70, maxZoom: 15.5, essential: true });
+  }, [mapa, foco, regiao]);
 
   // Status do DER (muda com a visão)
   useEffect(() => {
@@ -472,6 +479,7 @@ export function MapaTerritorio({
 
   return (
     <MapaBase
+      regiao={regiao}
       limites={limites}
       onPronto={onPronto}
       className="h-[360px] rounded-t-[10px] border border-b-0 border-borda md:h-[480px]"
@@ -646,7 +654,7 @@ export function MapaTerritorio({
               ×
             </button>
           </div>
-          <p className="text-texto-secundario">{foco.municipio ?? "Fora da Grande SP"}</p>
+          <p className="text-texto-secundario">{foco.municipio ?? "Fora da área do mapa"}</p>
           <div className="mt-2">
             <VtexTag entrega={foco.vtex.temEntrega} />
           </div>
@@ -655,10 +663,10 @@ export function MapaTerritorio({
               {foco.vtex.tabelas.length === 1 ? "Tabela" : "Tabelas"} <span className="font-mono">{foco.vtex.tabelas.join(", ")}</span>
             </p>
           )}
-          {!foco.ponto && (
+          {(!foco.ponto || foco.regiao !== regiao) && (
             <p className="mt-1.5 text-[11.5px] text-texto-secundario">
-              {!foco.limites
-                ? "CEP fora da área do mapa."
+              {!foco.limites || foco.regiao !== regiao
+                ? "CEP fora da área deste mapa."
                 : foco.conhecido
                   ? "Posição exata incerta no IBGE: mostrando a região do CEP."
                   : "CEP sem endereços no IBGE: mostrando a região do CEP."}

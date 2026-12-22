@@ -4,16 +4,18 @@ import type { BairroNode, CidadeNode, EstadoNode } from "@/lib/territorio/data";
 import type { AreaStatus } from "@/lib/territorio/status";
 import type { RotuloMapa, RuaMapa } from "@/components/territorio/mapa-territorio";
 import { pontoDoCep } from "./ceps";
-import { LIMITES_RMSP } from "./config";
-import { centroBairro, estadoNoMapa, limitesEm, municipioRmsp, statusPorCep5, type LngLat, type Limites } from "./rmsp";
+import { REGIOES, type RegiaoId } from "./config";
+import { centroBairro, limitesEm, municipioNoMapa, regiaoDoEstado, statusPorCep5, type LngLat, type Limites } from "./regioes";
 
 /*
  * Monta as props do MapaTerritorio para cada nível do Território.
- * Devolve null quando a área está fora da base do mapa (hoje: só Grande SP);
+ * Devolve null quando a área está fora da base do mapa (hoje: Grande SP e
+ * Rio + Niterói + São Gonçalo);
  * nesse caso a página usa o mapa ilustrativo.
  */
 
 export type VisaoMapa = {
+  regiao: RegiaoId;
   limites: Limites;
   statusCep5: Record<string, [number, number]>;
   rotulos: RotuloMapa[];
@@ -108,11 +110,12 @@ function limitesDosPontos(pontos: [number, number][], padrao: Limites, folga = 0
 }
 
 export async function visaoEstado(estado: EstadoNode): Promise<VisaoMapa | null> {
-  if (!estadoNoMapa(estado.sigla)) return null;
+  const regiao = regiaoDoEstado(estado.sigla);
+  if (!regiao) return null;
   const rotulos: RotuloMapa[] = [];
   let semPosicao = 0;
   for (const c of estado.cidades) {
-    const m = municipioRmsp(c.slug, c.ibge);
+    const m = municipioNoMapa(c.slug, c.ibge);
     if (!m) {
       semPosicao++;
       continue;
@@ -120,7 +123,8 @@ export async function visaoEstado(estado: EstadoNode): Promise<VisaoMapa | null>
     rotulos.push({ chave: c.slug, nome: c.nome, status: c.status, valor: valor(c.status, c.pct), href: c.href, posicao: m.centro });
   }
   return {
-    limites: LIMITES_RMSP,
+    regiao,
+    limites: REGIOES[regiao].limitesEstado,
     rotulos,
     semPosicao,
     nivel: "cidades",
@@ -129,8 +133,9 @@ export async function visaoEstado(estado: EstadoNode): Promise<VisaoMapa | null>
 }
 
 export async function visaoCidade(cidade: CidadeNode): Promise<VisaoMapa | null> {
-  const m = municipioRmsp(cidade.slug, cidade.ibge);
-  if (!m || !estadoNoMapa(cidade.uf)) return null;
+  const m = municipioNoMapa(cidade.slug, cidade.ibge);
+  const regiao = regiaoDoEstado(cidade.uf);
+  if (!m || !regiao) return null;
   const rotulos: RotuloMapa[] = [];
   let semPosicao = 0;
   for (const b of cidade.bairros) {
@@ -142,6 +147,7 @@ export async function visaoCidade(cidade: CidadeNode): Promise<VisaoMapa | null>
     rotulos.push({ chave: b.slug, nome: b.nome, status: b.status, valor: valor(b.status, b.pct), href: b.href, posicao: p });
   }
   return {
+    regiao,
     // enquadra os bairros cadastrados; sem bairros com posição, o município inteiro
     limites: limitesDosPontos(rotulos.map((r) => r.posicao), m.limites),
     rotulos,
@@ -152,13 +158,15 @@ export async function visaoCidade(cidade: CidadeNode): Promise<VisaoMapa | null>
 }
 
 export function visaoBairro(cidade: CidadeNode, bairro: BairroNode): VisaoMapa | null {
-  const m = municipioRmsp(cidade.slug, cidade.ibge);
-  if (!m || !estadoNoMapa(cidade.uf)) return null;
+  const m = municipioNoMapa(cidade.slug, cidade.ibge);
+  const regiao = regiaoDoEstado(cidade.uf);
+  if (!m || !regiao) return null;
   const p = centroBairro(m.nome, bairro.nome);
   const cruzamento = ruasDoBairroNoMapa(bairro);
   const pontos = cruzamento.ruas.map((r) => r.ponto);
   const padrao = p ? limitesEm(p, 0.018) : m.limites;
   return {
+    regiao,
     // enquadra as ruas do bairro; sem posição, ~2 km em volta do centro do bairro
     limites: limitesDosPontos(pontos, padrao, 0.006),
     statusCep5: statusPorCep5(bairro.ruas),

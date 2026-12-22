@@ -1,6 +1,6 @@
 import { layers, namedFlavor, type Flavor } from "@protomaps/basemaps";
 import type { StyleSpecification } from "maplibre-gl";
-import { MAPA_ASSETS_URL, MAPA_PMTILES_URL } from "./config";
+import { MAPA_ASSETS_URL, MAPA_PMTILES_URL, type RegiaoId } from "./config";
 
 export const FONTE_BASE = "protomaps";
 
@@ -65,7 +65,7 @@ const flavor: Flavor = {
 /** Camadas da base que poluem o painel (pontos de interesse). */
 const OCULTAS = new Set(["pois"]);
 
-export function estiloBase(): StyleSpecification {
+export function estiloBase(regiao: RegiaoId): StyleSpecification {
   return {
     version: 8,
     glyphs: `${MAPA_ASSETS_URL}/fonts/{fontstack}/{range}.pbf`,
@@ -73,7 +73,7 @@ export function estiloBase(): StyleSpecification {
     sources: {
       [FONTE_BASE]: {
         type: "vector",
-        url: `pmtiles://${MAPA_PMTILES_URL}`,
+        url: `pmtiles://${MAPA_PMTILES_URL[regiao]}`,
         attribution:
           '<a href="https://protomaps.com" target="_blank" rel="noreferrer">Protomaps</a> © <a href="https://openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
       },

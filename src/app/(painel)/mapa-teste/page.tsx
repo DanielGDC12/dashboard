@@ -7,7 +7,7 @@ export default function MapaTestePage() {
       <div>
         <h1 className="text-[24px] font-bold text-grafite">Mapa base · teste</h1>
         <p className="text-[14px] text-texto-secundario">
-          MapLibre + PMTiles (OpenStreetMap) · Grande São Paulo até o zoom 14 (provisório)
+          MapLibre + PMTiles (OpenStreetMap) · Grande São Paulo e Rio de Janeiro, até o zoom 14
         </p>
       </div>
       <MapaTeste />

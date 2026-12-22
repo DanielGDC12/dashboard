@@ -3,15 +3,17 @@
   diário da Protomaps (dados OpenStreetMap).
 
   Regiões (arquivos scripts\mapa\regiao-<nome>.geojson):
-    grande-sp  Região Metropolitana de SP (padrão; z14 ~ 50 MB)
+    grande-sp  Região Metropolitana de SP (padrão; z14 ~ 50 MB) -> mantiqueira.pmtiles
+    rj         Rio, Niterói e São Gonçalo (z14) -> mantiqueira-rj.pmtiles
     sp-rj      Grande SP + Campinas/Jundiaí + Grande Rio/Niterói (z15 ~ 206 MB)
 
   Uso (PowerShell, na raiz do repo):
     powershell -ExecutionPolicy Bypass -File scripts\mapa\gerar-pmtiles.ps1
-    powershell -ExecutionPolicy Bypass -File scripts\mapa\gerar-pmtiles.ps1 -Regiao sp-rj -MaxZoom 15
+    powershell -ExecutionPolicy Bypass -File scripts\mapa\gerar-pmtiles.ps1 -Regiao rj
     powershell -ExecutionPolicy Bypass -File scripts\mapa\gerar-pmtiles.ps1 -Data 20261126
 
-  Saída: .mapas\mantiqueira.pmtiles (fora do public/ e fora do git).
+  Saída: .mapas\<arquivo>.pmtiles (fora do public/ e fora do git). Subir os dois
+  arquivos na raiz do bucket "Mantiqueira Mapas" (src/lib/mapa/config.ts).
   Rodar de novo periodicamente (ex.: 1x por mês) para atualizar a base.
 #>
 param(
@@ -48,7 +50,8 @@ if (-not (Test-Path $exe)) {
 
 # 2. Recorte (baixa só os tiles da região, não o planeta)
 $origem  = "https://build.protomaps.com/$Data.pmtiles"
-$arquivo = Join-Path $saida "mantiqueira.pmtiles"
+$nome    = if ($Regiao -eq "rj") { "mantiqueira-rj.pmtiles" } else { "mantiqueira.pmtiles" }
+$arquivo = Join-Path $saida $nome
 Write-Host "Recortando $origem (região $Regiao, maxzoom $MaxZoom)..."
 & $exe extract $origem $arquivo "--region=$arqRegiao" "--maxzoom=$MaxZoom"
 if ($LASTEXITCODE -ne 0) { throw "Falhou o extract. Se o build $Data não existir mais, rode com -Data <outra data>." }
