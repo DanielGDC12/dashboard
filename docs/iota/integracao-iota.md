@@ -1,22 +1,67 @@
-# Integração Painel ↔ Iota.Hub
+# Integração Painel ↔ Iota.Hub (contrato v2, só frete)
 
 Doc da API: https://beta.hub.iotaapp.com.br/app/api-docs?company=6ab16bd5923496078488b33b&baseApiProviderId=6b0dd2c2aa3425dc7cbfb171
-(lida em 04/12/2026 — a doc traz só nomes e tipos dos campos, sem exemplos nem valores permitidos)
+(lida em 04/12/2026 e revista em 18/12/2026; a doc traz só nomes e tipos dos campos, sem exemplos nem valores permitidos)
 
 ## API
 
 - **Base URL:** `https://api.hub.iotaapp.com.br/provider/mantiqueira/`
 - **Auth:** headers `X-API-Key` e `X-API-Token` (ou query params). Só no servidor.
-- **Respostas:** `200 { message }` · `401 { statusCode, message, extraMessage, errorCode }` (ex.: `1005 Invalid API token`) · `500 { message }`
+- **Escopo:** só `POST freight`. O endpoint de assinaturas saiu do contrato (o painel não gere assinaturas desde 08/12/2026).
+- **Respostas:** `200`, `401` e `500`, todas com o body `{ message }`. O 401 antigo (`statusCode/extraMessage/errorCode`)
+  saiu da doc; o parser (`respostaIotaSchema`) lê só `message` e guarda o resto, se vier, para o histórico.
+- Pela doc, a API "aplica nas regras de frete da VTEX e devolve o resultado da execução": o 200 pode já ser o
+  resultado final. Enquanto isso não for confirmado, o painel marca a publicação como `ENVIADO` (não `SUCESSO`).
 
 | Endpoint | Para quê |
 |---|---|
-| `POST freight` | Publicação de regras de frete (áreas e dias) → VTEX |
-| ~~`POST subscription/update`~~ | **Não usado desde 08/12/2026**: o painel não gere assinaturas |
+| `POST freight` | Publicação de regras de frete (áreas e dias) → tabelas de frete da VTEX |
 
-> **08/12/2026 — o painel não gere assinaturas.** Publicar envia só o `POST freight`. O impacto nos assinantes
-> continua calculado e vai em `resumo.impacto`, só como informação. As assinaturas são lidas da VTEX por um
-> serviço próprio (ver `docs/assinaturas-vtex.md`), sem passar pelo Iota.Hub.
+## O que o painel muda e o que não muda
+
+O painel decide **só quais CEPs entram em cada política de envio** (cada política = um dia de entrega numa UF).
+**Valor, prazo, peso, janela de envio e horário continuam na VTEX**: o contrato não tem esses campos e o painel
+não os envia nem altera. Uma linha nova numa tabela de frete deve copiar os parâmetros da própria política.
+
+## Modelo de aplicação (v2, definido pelo painel em 21/12/2026)
+
+A IOTA nos deixou definir valores e formatos; a especificação enviada a ela está no Claude Doc
+"Contrato v2 do POST /freight". Resumo:
+
+- Cada item traz `aplicacao_vtex = { faixas_cep, incluir_em: [{vtex_id, dia}], remover_de: [{vtex_id, dia}] }`
+  (`src/lib/iota/aplicacao.ts`). É **estado final**: as faixas ficam nas políticas dos dias de `depois` e saem
+  das outras políticas ativas da mesma UF. `DESATIVAR` (ou área que fica INATIVO) remove de todas.
+- `faixas_cep` de `aplicacao_vtex` já vem sem exceções, sem ruas/bairros que têm item próprio na mesma
+  publicação e, quando a área fica liberada, só com ruas liberadas. `cobertura` fica como informação.
+- A IOTA aplica na ordem de `seq` e parte linhas da VTEX quando remove o meio de uma faixa (as sobras
+  mantêm valor, prazo e peso).
+- 200 = recebido (`{ message, protocolo }`); resultado por callback (`X-Callback-Token`), por `item_id`.
+- `publicacao_origem_id = { id, tipo } | null`; `usuario_id` = uuid em texto; CEP 8 dígitos; dias `SEG`…`DOM`.
+- Idempotência por tentativa (`mtq-frete-{pub}-t{n}`): mesma chave não reaplica.
+- Sem HLG: testes em produção com `IOTA_MODO=SIMULACAO` e depois com `IOTA_POLITICA_TESTE=16d9986`
+  (todas as referências viram a política inativa de teste).
+
+### Mapa UF + dia → política de envio (VTEX, lido em 18/12/2026)
+
+Fonte de verdade: tabela `tabela_frete` (sincronizada da VTEX pela 1b). O dia sai da janela de envio + prazo, não do nome.
+**Casar o `vtex_id` sempre por igualdade**: os IDs do RJ são prefixos dos de SP.
+
+| UF | Dia | `vtex_id` | Política |
+|---|---|---|---|
+| SP | SEG | `1acc656` | Segunda-feira (SP) |
+| SP | TER | `158ee71` | Terça (SP) |
+| SP | QUA | `11a93e5` | Quarta-feira (SP) |
+| SP | QUI | `112184c` | Quinta-feira (SP) |
+| SP | SEX | `1343abb` | Sexta (SP) |
+| RJ | SEG | `1acc65` | Segunda RJ |
+| RJ | TER | `158ee7` | Terça RJ |
+| RJ | QUA | `11a93e` | Quarta RJ |
+| RJ | QUI | `112184b` | Quinta RJ |
+| RJ | SEX | `1c16cf8` | Sexta RJ |
+| RJ | SAB | `1e539e6` | Sábado RJ |
+
+Sem domingo; sábado só no RJ. Para regerar a partir do banco:
+`select uf, dia_semana, vtex_id, nome from tabela_frete where ativa order by uf desc, dia_semana;`
 
 ## Fluxo no painel
 
@@ -29,9 +74,7 @@ Revisão e publicação (motivo)
             3. publicacao.status = ENVIADO (aceito) | ERRO
 ```
 
-`previsualizarAction(id)` monta os payloads sem enviar (útil para conferir e para a tela de revisão).
-
-Migration nova: `supabase/migrations/20261204120000_publicacao_envio_iota.sql` (várias chamadas por tentativa).
+`previsualizarAction(id)` monta o payload sem enviar.
 
 ## Variáveis de ambiente (`.env.local` / Vercel)
 
@@ -41,9 +84,10 @@ Migration nova: `supabase/migrations/20261204120000_publicacao_envio_iota.sql` (
 | `IOTA_API_BASE_URL` | não | base acima |
 | `IOTA_CALLBACK_URL` | não | `null` no payload |
 | `IOTA_MODO` | não | `REAL` (`SIMULACAO` se o Iota aceitar dry-run) |
-| `IOTA_POLITICA_ASSINATURAS` | não | `NAO_ALTERAR` (valor a confirmar com o Iota.Hub) |
+| `IOTA_POLITICA_ASSINATURAS` | não | `NAO_ALTERAR` |
+| `IOTA_POLITICA_TESTE` | não | vazio. Em testes: `16d9986` (política inativa de teste) |
 
-`ambiente` sai de `NEXT_PUBLIC_APP_ENV` (`hlg` → `HLG`, senão `PRODUCAO`).
+`ambiente` sai de `NEXT_PUBLIC_APP_ENV` (`hlg` → `HLG`, senão `PRODUCAO`). Hoje não existe HLG na IOTA.
 
 ## Mapeamento DER → contrato
 
@@ -54,24 +98,29 @@ Migration nova: `supabase/migrations/20261204120000_publicacao_envio_iota.sql` (
 | `alvo.hierarquia` | rua → bairro → zona → cidade (IBGE) → estado |
 | `cobertura.faixas_cep` | CEPs das ruas da área, agrupados em faixas contíguas |
 | `cobertura.excecoes` | DIAS: ruas com regra própria (e bairros com regra própria, se o alvo é cidade). ATIVAR: ruas INATIVO |
-| `resumo.impacto` | última `analise_impacto` + contagem `MUDA_DIA` em `impacto_assinatura` |
+| `resumo.impacto` | última `analise_impacto` + contagem `MUDA_DIA` em `impacto_assinatura` (só informativo) |
 | `chave_idempotencia` | `mtq-frete-{pub}-t{tentativa}` |
+| `aplicacao_vtex` | `aplicacaoVtex()` com as políticas ativas de `tabela_frete` |
 
-Exemplo gerado pelo código (dados fictícios da v44): `exemplo-freight.json`.
+Exemplo gerado pelo código (dados fictícios): `exemplo-freight.json`.
 
-## A confirmar com o Iota.Hub
+## Callback (`POST /api/iota/callback`, Fase 3.4)
 
-1. **Valores permitidos** de `schema_version`, `tipo_evento`, `ambiente`, `modo`, `tipo`, `propagacao`, `politica_assinaturas_ativas` (usamos `NAO_ALTERAR`: o painel não mexe em assinaturas), `excecoes[].motivo` (hoje usamos os valores dos exemplos).
-2. **Formato de `dias_entrega`** (`SEG`…`DOM`? número ISO? nome em inglês?).
-3. **`publicado_por.usuario_id`** está como `number` na doc; nossos usuários têm id **uuid**. Aceitam string?
-4. **`publicacao_origem_id`, `enviado_em`, `aceito_em`** aparecem como `object` na doc — entendemos que é `string | null`.
-5. **Callback:** qual o body que chega no `callback_url` (resultado por região/item, falha por CEP)? Precisamos disso para marcar SUCESSO/ERRO e o status de cada `publicacao_item`.
-6. **200 síncrono ou assíncrono?** O `message` do 200 indica só "recebido" ou o resultado final na VTEX?
-7. **Dry-run:** existe `modo` de simulação? E credenciais separadas para HLG?
-8. **Idempotência:** a `chave_idempotencia` é respeitada? Reenviar a mesma chave devolve o resultado anterior?
+- Header `X-Callback-Token` = `IOTA_CALLBACK_TOKEN` (comparado em tempo constante). Rota liberada no `proxy.ts`.
+- Corpo validado por `callbackSchema` (`src/lib/iota/callback.ts`); fica no histórico como `publicacao_envio`
+  com `endpoint = 'callback'` (um por tentativa; callback repetido sobrescreve).
+- `REAL` da tentativa atual → RPC `aplicar_resultado_publicacao` (migration `20261223130000_callback_iota.sql`):
+  itens SUCESSO vão ao cadastro (status da área ou nova `regra_entrega` a partir da vigência enviada; a regra
+  anterior é encerrada nessa data), itens ERRO são marcados, e a publicação fecha em `SUCESSO` (todos ok) ou
+  `ERRO` (parcial ou total, com "Corrigir e reenviar"). Repetir não reaplica.
+- `SIMULACAO` → só registra; a publicação volta a `REVISAO` (se não houver outra em revisão).
+- Callback de tentativa antiga → só registra.
 
-## Pendente no painel
+## Em aberto
 
-- Tela `/publicacoes` (05 · Revisão e publicação) chamando `publicarAction`.
-- Rota de callback, quando o contrato do item 5 vier.
-- Testar contra o Iota.Hub com as credenciais (a rede do ambiente de desenvolvimento do Claude não alcança a API nem o Supabase).
+- A IOTA confirmar que implementa o contrato v2 (callback, `SIMULACAO`, partir faixas).
+- Definir `IOTA_CALLBACK_URL` e `IOTA_CALLBACK_TOKEN` na Vercel e passar o token à IOTA.
+
+## Pendente no painel (Fase 3)
+
+- Teste em produção (sem HLG): `SIMULACAO`, depois `IOTA_POLITICA_TESTE=16d9986` com `DEFINIR_DIAS` numa rua, num bairro e um `DESATIVAR`.

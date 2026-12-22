@@ -2,17 +2,18 @@ import { z } from "zod";
 
 /*
  * Contrato da API do Iota.Hub (API Provider "mantiqueira").
- * Fonte: https://beta.hub.iotaapp.com.br/app/api-docs (lido em 04/12/2026).
+ * Fonte: https://beta.hub.iotaapp.com.br/app/api-docs (lido em 04/12/2026,
+ * revisto em 18/12/2026: escopo só POST /freight).
  *
  * A doc publica só NOMES e TIPOS dos campos — sem exemplos nem valores
  * permitidos. Tudo marcado com `A CONFIRMAR` é uma escolha nossa que precisa
- * ser validada com o Iota.Hub (ver docs/integracao-iota.md).
+ * ser validada com o Iota.Hub (ver docs/iota/integracao-iota.md).
  */
 
 // -----------------------------------------------------------------------------
 // Valores combinados (A CONFIRMAR com o Iota.Hub)
 // -----------------------------------------------------------------------------
-export const SCHEMA_VERSION = "1.0"; // A CONFIRMAR
+export const SCHEMA_VERSION = "2.0"; // v2 (21/12/2026): definido pelo painel, a IOTA se adequa
 
 export const TIPO_EVENTO = {
   frete: "PUBLICACAO_FRETE", // A CONFIRMAR
@@ -56,6 +57,12 @@ export const alteracaoFreteSchema = z.object({
   antes: estadoArea,
   depois: estadoArea,
   propagacao: z.string(), // A CONFIRMAR — ver PROPAGACAO em payload-frete.ts
+  /** v2: o que a IOTA executa na VTEX (ver aplicacao.ts). */
+  aplicacao_vtex: z.object({
+    faixas_cep: z.array(z.object({ inicio: z.string().regex(/^\d{8}$/), fim: z.string().regex(/^\d{8}$/) })),
+    incluir_em: z.array(z.object({ vtex_id: z.string(), dia: z.enum(DIA_IOTA) })),
+    remover_de: z.array(z.object({ vtex_id: z.string(), dia: z.enum(DIA_IOTA) })),
+  }),
   cobertura: z.object({
     faixas_cep: z.array(z.object({ inicio: z.string(), fim: z.string() })),
     excecoes: z.array(
@@ -77,8 +84,8 @@ export const freteRequestSchema = z.object({
     id: z.string(),
     chave_idempotencia: z.string(),
     tipo: z.string(), // NORMAL | REPROCESSO | CORRECAO
-    // A doc tipa como "object" (provavelmente null no exemplo deles)
-    publicacao_origem_id: z.string().nullable(),
+    // v2: objeto quando a publicação corrige/reprocessa outra; null nas demais
+    publicacao_origem_id: z.object({ id: z.string(), tipo: z.string() }).nullable(),
     ambiente: z.enum(AMBIENTE),
     modo: z.enum(MODO),
     publicado_por: z.object({
@@ -114,16 +121,15 @@ export const freteRequestSchema = z.object({
 export type FreteRequest = z.infer<typeof freteRequestSchema>;
 
 // -----------------------------------------------------------------------------
-// Respostas
-// 200 e 500: { message: string }
-// 401: { statusCode, message, extraMessage, errorCode } (ex.: 1005 token inválido)
+// Respostas (doc de 18/12/2026): 200, 401 e 500 têm o mesmo body { message }.
+// O 401 antigo ({ statusCode, extraMessage, errorCode }) saiu da doc; os campos
+// extras, se ainda vierem, são preservados pelo .loose() só para o histórico.
 // -----------------------------------------------------------------------------
 export const respostaIotaSchema = z
   .object({
     message: z.string().optional(),
-    statusCode: z.number().optional(),
-    extraMessage: z.string().optional(),
-    errorCode: z.number().optional(),
+    /** v2: protocolo do recebimento, devolvido no 200 e repetido no callback. */
+    protocolo: z.string().optional(),
   })
   .loose();
 export type RespostaIota = z.infer<typeof respostaIotaSchema>;

@@ -2,7 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { publicEnv } from "@/lib/env";
 import { iotaConfig, postIota, type EndpointIota, type ResultadoIota } from "./client";
-import { carregarPublicacao, hojeSP } from "./dados";
+import { carregarPublicacao, vigenciaEfetiva } from "./dados";
 import { montarPayloadFrete, type OpcoesEnvio } from "./payload-frete";
 
 /*
@@ -40,11 +40,12 @@ function opcoesBase(p: ParametrosEnvio, tentativa: number): OpcoesEnvio {
     tentativa,
     publicadoPor: p.usuario,
     publicadoEm: new Date().toISOString(),
-    aplicarAPartirDe: p.aplicarAPartirDe ?? hojeSP(),
+    aplicarAPartirDe: vigenciaEfetiva(p.aplicarAPartirDe),
     // O painel não mexe em assinaturas. A CONFIRMAR o valor com o Iota.Hub.
     politicaAssinaturasAtivas: process.env.IOTA_POLITICA_ASSINATURAS ?? "NAO_ALTERAR",
     callbackUrl: cfg.callbackUrl,
     observacao: p.observacao,
+    politicaTeste: process.env.IOTA_POLITICA_TESTE || null,
   };
 }
 
@@ -52,7 +53,7 @@ function opcoesBase(p: ParametrosEnvio, tentativa: number): OpcoesEnvio {
 export async function previsualizarEnvio(p: ParametrosEnvio) {
   const supabase = await createClient();
   const dados = await carregarPublicacao(supabase, p.publicacaoId);
-  const op = opcoesBase(p, 0);
+  const op = opcoesBase({ ...p, aplicarAPartirDe: p.aplicarAPartirDe ?? dados.publicacao.aplicar_a_partir_de ?? undefined }, 0);
   const frete = await montarPayloadFrete(supabase, dados, op);
   return { frete };
 }
@@ -85,7 +86,8 @@ export async function enviarPublicacao(p: ParametrosEnvio): Promise<EnvioResumo>
 
   let op: OpcoesEnvio;
   try {
-    op = opcoesBase(p, tentativa);
+    // Sem data explícita (ex.: reprocessar), vale a vigência gravada na revisão.
+    op = opcoesBase({ ...p, aplicarAPartirDe: p.aplicarAPartirDe ?? publicacao.aplicar_a_partir_de ?? undefined }, tentativa);
   } catch (err) {
     return vazio((err as Error).message);
   }

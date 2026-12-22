@@ -88,6 +88,7 @@ async function Revisao({ searchParams }: { searchParams: PageProps<"/publicacoes
           <PublicarPainel
             publicacaoId={publicacao.id}
             hoje={r.hoje}
+            vigenciaInicial={r.vigencia}
             diasNovos={r.diasNovos}
             temAnalise={!!r.analise}
             impactados={r.impacto.total}

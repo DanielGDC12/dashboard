@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth/dal";
 import { audit } from "@/lib/auth/audit";
 import { createClient } from "@/lib/supabase/server";
 import { enviarPublicacao, previsualizarEnvio, type EnvioResumo } from "@/lib/iota/publicar";
-import { desfazerItem } from "@/lib/rascunho/data";
+import { definirVigencia, desfazerItem } from "@/lib/rascunho/data";
 
 type Falha = { ok: false; erro: string };
 
@@ -31,6 +31,8 @@ export async function publicarAction(input: z.input<typeof envioSchema>): Promis
   const { publicacaoId, motivo, aplicarAPartirDe } = parsed.data;
   let resumo: EnvioResumo;
   try {
+    // O impacto que vai no payload tem de ser o da vigência escolhida (Fase 3.6).
+    if (aplicarAPartirDe) await definirVigencia(await createClient(), publicacaoId, aplicarAPartirDe);
     resumo = await enviarPublicacao({ publicacaoId, usuario: { id: user.id, email: user.email }, observacao: motivo, aplicarAPartirDe });
   } catch (err) {
     console.error("[publicar]", err);
@@ -44,6 +46,39 @@ export async function publicarAction(input: z.input<typeof envioSchema>): Promis
   });
   revalidar(publicacaoId);
   return resumo;
+}
+
+const vigenciaSchema = z.object({
+  publicacaoId: z.coerce.number().int().positive(),
+  data: z.iso.date(),
+});
+
+/**
+ * 05 · "Quando passa a valer": grava a vigência e recalcula o impacto com a nova
+ * semana de referência (PULA / DUPLICA dependem do dia em que a mudança vale).
+ */
+export async function definirVigenciaAction(
+  input: z.input<typeof vigenciaSchema>,
+): Promise<{ ok: true; recalculada: boolean } | Falha> {
+  const user = await requireUser();
+  const parsed = vigenciaSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, erro: parsed.error.issues[0]?.message ?? "Data inválida." };
+  const { publicacaoId, data } = parsed.data;
+  try {
+    const r = await definirVigencia(await createClient(), publicacaoId, data);
+    if (r.recalculada)
+      await audit("publicacao_vigencia_alterada", {
+        email: user.email,
+        userId: user.authId,
+        metadata: { publicacaoId, vigencia: data, impacto: { total: r.total, PULA: r.PULA, DUPLICA: r.DUPLICA, MUDA_DIA: r.MUDA_DIA } },
+      });
+    revalidar(publicacaoId);
+    revalidatePath("/publicacoes/revisao");
+    return { ok: true, recalculada: r.recalculada };
+  } catch (err) {
+    console.error("[vigencia]", err);
+    return { ok: false, erro: (err as Error).message };
+  }
 }
 
 /** 07 · Versão com falha → "Reprocessar": reenvia a mesma versão (nova tentativa). */

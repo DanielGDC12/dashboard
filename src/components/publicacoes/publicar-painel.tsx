@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { publicarAction, descartarAction } from "@/app/(painel)/publicacoes/actions";
+import { publicarAction, descartarAction, definirVigenciaAction } from "@/app/(painel)/publicacoes/actions";
 import { Dialog, FormError } from "@/components/usuarios/dialog";
 import { pillClass } from "@/components/territorio/ui";
 import { CalendarioIcon, InfoIcon, PublicarIcon } from "./icons";
@@ -11,7 +11,8 @@ import { dataCurta } from "./ui";
 
 /*
  * Figma 05 › coluna direita: "Quando passa a valer" (escolhe a vigência que vai
- * no payload) e "Publicar versão vNN" (motivo). Sem confirmação de aviso aos
+ * no payload; trocar a data grava a vigência e recalcula o impacto, Fase 3.6)
+ * e "Publicar versão vNN" (motivo). Sem confirmação de aviso aos
  * assinantes: o painel não gere assinaturas (08/12/2026).
  */
 
@@ -37,19 +38,22 @@ function primeiraEntrega(aPartirDe: string, dias: number[]) {
 export function PublicarPainel({
   publicacaoId,
   hoje,
+  vigenciaInicial,
   diasNovos,
   temAnalise,
   impactados,
 }: {
   publicacaoId: number;
   hoje: string;
+  vigenciaInicial: string;
   diasNovos: number[];
   temAnalise: boolean;
   impactados: number;
 }) {
   const router = useRouter();
-  const [vigencia, setVigencia] = useState(hoje);
-  const [mes, setMes] = useState(() => ({ ano: Number(hoje.slice(0, 4)), mes: Number(hoje.slice(5, 7)) - 1 }));
+  const [vigencia, setVigencia] = useState(vigenciaInicial);
+  const [mes, setMes] = useState(() => ({ ano: Number(vigenciaInicial.slice(0, 4)), mes: Number(vigenciaInicial.slice(5, 7)) - 1 }));
+  const [recalculando, startRecalculo] = useTransition();
   const [motivo, setMotivo] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [pendente, startTransition] = useTransition();
@@ -77,6 +81,23 @@ export function PublicarPainel({
       return { ano: m.ano + Math.floor(t / 12), mes: ((t % 12) + 12) % 12 };
     });
   const podeVoltar = mes.ano > Number(hoje.slice(0, 4)) || mes.mes > Number(hoje.slice(5, 7)) - 1;
+
+  /** Troca a vigência: grava e recalcula o impacto no servidor, depois atualiza a página. */
+  function escolherVigencia(data: string) {
+    if (data === vigencia) return;
+    const anterior = vigencia;
+    setVigencia(data);
+    setErro(null);
+    startRecalculo(async () => {
+      const r = await definirVigenciaAction({ publicacaoId, data });
+      if (!r.ok) {
+        setVigencia(anterior);
+        setErro(r.erro);
+        return;
+      }
+      if (r.recalculada) router.refresh();
+    });
+  }
 
   function publicar() {
     setErro(null);
@@ -170,8 +191,8 @@ export function PublicarPainel({
                 role="gridcell"
                 aria-selected={sel}
                 aria-label={`${dataCurta(c.data)}${ent ? " · 1ª entrega nova" : ""}`}
-                disabled={passado}
-                onClick={() => setVigencia(c.data)}
+                disabled={passado || recalculando}
+                onClick={() => escolherVigencia(c.data)}
                 className={`mx-auto grid size-[38px] place-items-center rounded-full text-[15px] leading-[21.8px] transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-verde ${
                   sel
                     ? "bg-limao font-bold text-grafite"
@@ -223,7 +244,9 @@ export function PublicarPainel({
           />
 
           <p className="mt-[14px] rounded-[8px] border border-borda bg-fundo-bloco px-[14px] py-3 text-[13px] leading-[18.9px] text-texto-secundario">
-            {!temAnalise
+            {recalculando
+              ? "Recalculando o impacto para a nova data…"
+              : !temAnalise
               ? "Esta versão ainda não tem análise de impacto."
               : impactados > 0
                 ? `${impactados.toLocaleString("pt-BR")} ${impactados === 1 ? "assinatura impactada" : "assinaturas impactadas"}.`
@@ -239,7 +262,7 @@ export function PublicarPainel({
 
           <button
             type="submit"
-            disabled={!pronto || pendente}
+            disabled={!pronto || pendente || recalculando}
             className="mt-[14px] inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-full bg-verde text-[15px] font-semibold text-white transition hover:bg-[#00463a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-verde disabled:cursor-not-allowed disabled:bg-desabilitado disabled:text-desabilitado-texto"
           >
             {pendente ? "Enviando ao Iota.Hub…" : "Publicar versão"}

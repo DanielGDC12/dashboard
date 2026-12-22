@@ -1,48 +1,122 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "tipo_evento": "PUBLICACAO_FRETE",
   "publicacao": {
-    "id": "44",
-    "chave_idempotencia": "mtq-frete-44-t1",
+    "id": "45",
+    "chave_idempotencia": "mtq-frete-45-t1",
     "tipo": "CORRECAO",
-    "publicacao_origem_id": "43",
-    "ambiente": "HLG",
+    "publicacao_origem_id": {
+      "id": "44",
+      "tipo": "CORRECAO"
+    },
+    "ambiente": "PRODUCAO",
     "modo": "SIMULACAO",
     "publicado_por": {
       "usuario_id": "8f3c2a10-0000-4000-8000-000000000001",
-      "email": "carlos.menezes@example.com"
+      "email": "usuario@example.com"
     },
-    "publicado_em": "2026-12-04T17:30:00.000Z",
+    "publicado_em": "2026-12-21T19:30:00.000Z",
     "vigencia": {
-      "aplicar_a_partir_de": "2026-12-07",
-      "politica_assinaturas_ativas": "AJUSTAR_PROXIMO_CICLO"
+      "aplicar_a_partir_de": "2026-12-23",
+      "politica_assinaturas_ativas": "NAO_ALTERAR"
     },
-    "callback_url": null,
-    "observacao": "Correção da v43: CEPs de Niterói revisados"
+    "callback_url": "https://painel.example.com/api/iota/callback",
+    "observacao": "Exemplo do contrato v2 (dados fictícios)"
   },
   "resumo": {
-    "total_alteracoes": 4,
+    "total_alteracoes": 3,
     "por_acao": {
       "DEFINIR_DIAS": 2,
-      "DESATIVAR": 0,
-      "ATIVAR": 2
+      "DESATIVAR": 1,
+      "ATIVAR": 0
     },
     "impacto": {
-      "analise_id": "5",
-      "qtd_assinaturas_afetadas": 3,
+      "analise_id": "12",
+      "qtd_assinaturas_afetadas": 4,
       "qtd_pulam_entrega": 1,
       "qtd_entrega_duplicada": 0,
-      "qtd_muda_dia": 2
+      "qtd_muda_dia": 3
     }
   },
   "alteracoes": [
     {
       "seq": 1,
-      "item_id": "19",
+      "item_id": "101",
+      "acao": "DEFINIR_DIAS",
+      "alvo": {
+        "nivel": "RUA",
+        "id": 5120,
+        "nome": "Rua Lisboa",
+        "hierarquia": {
+          "uf": "SP",
+          "cidade": "São Paulo",
+          "cidade_ibge": "3550308",
+          "zona": "Oeste"
+        }
+      },
+      "antes": {
+        "status": "ATIVO",
+        "dias_entrega": [
+          "TER"
+        ]
+      },
+      "depois": {
+        "status": "ATIVO",
+        "dias_entrega": [
+          "TER",
+          "QUI"
+        ]
+      },
+      "propagacao": "SOMENTE_ALVO",
+      "cobertura": {
+        "faixas_cep": [
+          {
+            "inicio": "05413000",
+            "fim": "05413000"
+          }
+        ],
+        "excecoes": []
+      },
+      "aplicacao_vtex": {
+        "faixas_cep": [
+          {
+            "inicio": "05413000",
+            "fim": "05413000"
+          }
+        ],
+        "incluir_em": [
+          {
+            "vtex_id": "158ee71",
+            "dia": "TER"
+          },
+          {
+            "vtex_id": "112184c",
+            "dia": "QUI"
+          }
+        ],
+        "remover_de": [
+          {
+            "vtex_id": "1acc656",
+            "dia": "SEG"
+          },
+          {
+            "vtex_id": "11a93e5",
+            "dia": "QUA"
+          },
+          {
+            "vtex_id": "1343abb",
+            "dia": "SEX"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 2,
+      "item_id": "102",
       "acao": "DEFINIR_DIAS",
       "alvo": {
         "nivel": "BAIRRO",
-        "id": 22,
+        "id": 812,
         "nome": "Icaraí",
         "hierarquia": {
           "uf": "RJ",
@@ -62,49 +136,6 @@
         "status": "ATIVO",
         "dias_entrega": [
           "TER",
-          "SEX"
-        ]
-      },
-      "propagacao": "RESPEITA_REGRA_PROPRIA",
-      "cobertura": {
-        "faixas_cep": [
-          {
-            "inicio": "24230100",
-            "fim": "24230100"
-          }
-        ],
-        "excecoes": []
-      }
-    },
-    {
-      "seq": 2,
-      "item_id": "21",
-      "acao": "DEFINIR_DIAS",
-      "alvo": {
-        "nivel": "BAIRRO",
-        "id": 1,
-        "nome": "Pinheiros",
-        "hierarquia": {
-          "uf": "SP",
-          "cidade": "São Paulo",
-          "cidade_ibge": "3550308",
-          "zona": "Oeste"
-        }
-      },
-      "antes": {
-        "status": "ATIVO",
-        "dias_entrega": [
-          "TER",
-          "QUA",
-          "QUI",
-          "SAB"
-        ]
-      },
-      "depois": {
-        "status": "ATIVO",
-        "dias_entrega": [
-          "TER",
-          "QUI",
           "SAB"
         ]
       },
@@ -112,36 +143,76 @@
       "cobertura": {
         "faixas_cep": [
           {
-            "inicio": "05405000",
-            "fim": "05405000"
+            "inicio": "24220000",
+            "fim": "24220031"
           },
           {
-            "inicio": "05413000",
-            "fim": "05413000"
-          },
-          {
-            "inicio": "05422000",
-            "fim": "05422001"
+            "inicio": "24230000",
+            "fim": "24230101"
           }
         ],
         "excecoes": [
           {
             "nivel": "RUA",
-            "id": 10,
-            "cep": "05405000",
+            "id": 90211,
+            "cep": "24230100",
             "motivo": "REGRA_PROPRIA_RUA"
+          }
+        ]
+      },
+      "aplicacao_vtex": {
+        "faixas_cep": [
+          {
+            "inicio": "24220000",
+            "fim": "24220031"
+          },
+          {
+            "inicio": "24230000",
+            "fim": "24230099"
+          },
+          {
+            "inicio": "24230101",
+            "fim": "24230101"
+          }
+        ],
+        "incluir_em": [
+          {
+            "vtex_id": "158ee7",
+            "dia": "TER"
+          },
+          {
+            "vtex_id": "1e539e6",
+            "dia": "SAB"
+          }
+        ],
+        "remover_de": [
+          {
+            "vtex_id": "1acc65",
+            "dia": "SEG"
+          },
+          {
+            "vtex_id": "11a93e",
+            "dia": "QUA"
+          },
+          {
+            "vtex_id": "112184b",
+            "dia": "QUI"
+          },
+          {
+            "vtex_id": "1c16cf8",
+            "dia": "SEX"
           }
         ]
       }
     },
     {
       "seq": 3,
-      "item_id": "22",
-      "acao": "ATIVAR",
+      "item_id": "103",
+      "acao": "DESATIVAR",
       "alvo": {
         "nivel": "RUA",
-        "id": 13,
-        "nome": "Rua Lisboa",
+        "id": 5133,
+        "nome": "Rua Cardeal Arcoverde",
         "hierarquia": {
           "uf": "SP",
           "cidade": "São Paulo",
@@ -150,79 +221,57 @@
         }
       },
       "antes": {
-        "status": "INATIVO",
+        "status": "ATIVO",
         "dias_entrega": [
-          "TER",
-          "QUA",
-          "QUI",
-          "SAB"
+          "SEG",
+          "QUA"
         ]
       },
       "depois": {
-        "status": "ATIVO",
+        "status": "INATIVO",
         "dias_entrega": [
-          "TER",
-          "QUA",
-          "QUI",
-          "SAB"
+          "SEG",
+          "QUA"
         ]
       },
       "propagacao": "SOMENTE_ALVO",
       "cobertura": {
         "faixas_cep": [
           {
-            "inicio": "05413000",
-            "fim": "05413000"
+            "inicio": "05407000",
+            "fim": "05407002"
           }
         ],
         "excecoes": []
-      }
-    },
-    {
-      "seq": 4,
-      "item_id": "23",
-      "acao": "ATIVAR",
-      "alvo": {
-        "nivel": "BAIRRO",
-        "id": 4,
-        "nome": "Butantã",
-        "hierarquia": {
-          "uf": "SP",
-          "cidade": "São Paulo",
-          "cidade_ibge": "3550308",
-          "zona": "Oeste"
-        }
       },
-      "antes": {
-        "status": "INATIVO",
-        "dias_entrega": [
-          "TER",
-          "QUI",
-          "SAB"
-        ]
-      },
-      "depois": {
-        "status": "ATIVO",
-        "dias_entrega": [
-          "TER",
-          "QUI",
-          "SAB"
-        ]
-      },
-      "propagacao": "LIBERA_FILHOS_ATIVOS",
-      "cobertura": {
+      "aplicacao_vtex": {
         "faixas_cep": [
           {
-            "inicio": "05503000",
-            "fim": "05503001"
+            "inicio": "05407000",
+            "fim": "05407002"
           }
         ],
-        "excecoes": [
+        "incluir_em": [],
+        "remover_de": [
           {
-            "nivel": "RUA",
-            "id": 21,
-            "cep": "05503001",
-            "motivo": "RUA_INATIVA"
+            "vtex_id": "1acc656",
+            "dia": "SEG"
+          },
+          {
+            "vtex_id": "158ee71",
+            "dia": "TER"
+          },
+          {
+            "vtex_id": "11a93e5",
+            "dia": "QUA"
+          },
+          {
+            "vtex_id": "112184c",
+            "dia": "QUI"
+          },
+          {
+            "vtex_id": "1343abb",
+            "dia": "SEX"
           }
         ]
       }

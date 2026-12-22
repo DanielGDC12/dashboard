@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { hojeSP, selectTodos } from "@/lib/iota/dados";
+import { hojeSP, selectTodos, vigenciaEfetiva } from "@/lib/iota/dados";
 import {
   aplicarItens,
   calcularImpacto,
@@ -290,15 +290,32 @@ export function mesclar(base: Base, atuais: ItemRascunho[], desejos: Desejo[]) {
 // Análise de impacto
 // -----------------------------------------------------------------------------
 
-/** Impacto de um conjunto de itens (sem gravar). */
-export async function simularImpacto(supabase: SupabaseClient, itens: ItemRascunho[], cidadeIds: number[], base?: Base) {
+/**
+ * Impacto de um conjunto de itens (sem gravar). `dataReferencia` = vigência
+ * (YYYY-MM-DD); define a semana de referência de PULA / DUPLICA. Padrão: hoje.
+ */
+export async function simularImpacto(
+  supabase: SupabaseClient,
+  itens: ItemRascunho[],
+  cidadeIds: number[],
+  base?: Base,
+  dataReferencia: string = hojeSP(),
+) {
   const b = base ?? (await carregarBase(supabase, cidadeIds, { ruaIds: ruasCitadas(itens) }));
   const assinaturas = await assinaturasAtivas(supabase, cidadeIds);
-  return calcularImpacto(b, itens, assinaturas, diaIsoDe(hojeSP()));
+  return calcularImpacto(b, itens, assinaturas, diaIsoDe(dataReferencia));
 }
 
-/** Recalcula e grava a análise de impacto do rascunho. */
-export async function recalcularAnalise(supabase: SupabaseClient, publicacaoId: number) {
+/**
+ * Recalcula e grava a análise de impacto do rascunho. Sem `dataReferencia`, usa
+ * a vigência gravada na publicação (ou hoje, se não houver ou já tiver passado).
+ */
+export async function recalcularAnalise(supabase: SupabaseClient, publicacaoId: number, dataReferencia?: string) {
+  if (!dataReferencia) {
+    const { data: pub, error: ePub } = await supabase.from("publicacao").select("aplicar_a_partir_de").eq("id", publicacaoId).maybeSingle();
+    if (ePub) throw new Error(ePub.message);
+    dataReferencia = vigenciaEfetiva(pub?.aplicar_a_partir_de as string | null);
+  }
   const { data: itens, error } = await supabase
     .from("publicacao_item")
     .select("id, entidade_tipo, entidade_id, acao, valor_anterior, valor_novo")
@@ -306,7 +323,7 @@ export async function recalcularAnalise(supabase: SupabaseClient, publicacaoId: 
   if (error) throw new Error(error.message);
   const lista = (itens ?? []) as ItemDb[];
   const cidadeIds = await cidadesDosItens(supabase, lista);
-  const impactos = lista.length ? await simularImpacto(supabase, lista, cidadeIds) : [];
+  const impactos = lista.length ? await simularImpacto(supabase, lista, cidadeIds, undefined, dataReferencia) : [];
 
   const { data: anteriores } = await supabase.from("analise_impacto").select("id").eq("publicacao_id", publicacaoId);
   const anterioresIds = (anteriores ?? []).map((a) => a.id as number);
@@ -319,6 +336,7 @@ export async function recalcularAnalise(supabase: SupabaseClient, publicacaoId: 
       qtd_assinaturas: resumo.total,
       qtd_pulam_entrega: resumo.PULA,
       qtd_entrega_duplicada: resumo.DUPLICA,
+      data_referencia: dataReferencia,
     })
     .select("id")
     .single();
@@ -339,7 +357,38 @@ export async function recalcularAnalise(supabase: SupabaseClient, publicacaoId: 
     }
   }
   if (anterioresIds.length) await supabase.from("analise_impacto").delete().in("id", anterioresIds);
-  return { analiseId: analise.id as number, ...resumo };
+  return { analiseId: analise.id as number, dataReferencia, ...resumo };
+}
+
+/**
+ * Fase 3.6: grava a vigência escolhida na revisão e, se a análise atual foi
+ * calculada com outra data, recalcula o impacto com a nova.
+ */
+export async function definirVigencia(supabase: SupabaseClient, publicacaoId: number, data: string) {
+  const hoje = hojeSP();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new Error("Data de vigência inválida.");
+  if (data < hoje) throw new Error("A vigência não pode ser no passado.");
+  const { data: pub, error } = await supabase.from("publicacao").select("id, status").eq("id", publicacaoId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!pub) throw new Error("Versão não encontrada.");
+  if (pub.status !== "REVISAO") throw new Error("Só a versão em revisão pode mudar de vigência.");
+
+  const { error: eUpd } = await supabase.from("publicacao").update({ aplicar_a_partir_de: data }).eq("id", publicacaoId);
+  if (eUpd) throw new Error(eUpd.message);
+
+  const { data: atual } = await supabase
+    .from("analise_impacto")
+    .select("data_referencia, gerada_em")
+    .eq("publicacao_id", publicacaoId)
+    .order("gerada_em", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  // Análise antiga (sem data_referencia) foi calculada com o dia em que foi gerada.
+  const refAtual = (atual?.data_referencia as string | null) ?? (atual ? hojeSP(new Date(atual.gerada_em as string)) : null);
+  // Só o dia da semana entra no cálculo, mas a data fica gravada para a auditoria.
+  if (refAtual === data) return { recalculada: false as const };
+  const r = await recalcularAnalise(supabase, publicacaoId, data);
+  return { recalculada: true as const, ...r };
 }
 
 /** Prévia da edição: impacto na área editada e no rascunho inteiro, sem gravar. */

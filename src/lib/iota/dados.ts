@@ -14,6 +14,8 @@ export type PublicacaoRow = {
   status: "REVISAO" | "ENVIADO" | "SUCESSO" | "ERRO";
   tipo: "NORMAL" | "REPROCESSO" | "CORRECAO";
   total_itens: number;
+  /** Vigência escolhida na revisão (YYYY-MM-DD). Nula = hoje. */
+  aplicar_a_partir_de: string | null;
 };
 
 export type ItemRow = {
@@ -67,8 +69,8 @@ export function faixasDeCeps(ceps: string[]) {
 }
 
 /** Hoje em America/Sao_Paulo, YYYY-MM-DD. */
-export function hojeSP() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+export function hojeSP(agora: Date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(agora);
 }
 
 /** Próxima data (>= a partir de) que cai no dia ISO informado. */
@@ -222,7 +224,7 @@ export async function diasEfetivosRuas(supabase: SupabaseClient, ruaIds: number[
 
 export async function carregarPublicacao(supabase: SupabaseClient, publicacaoId: number) {
   const [pub, itens, analise] = await Promise.all([
-    supabase.from("publicacao").select("id, autor_email, publicacao_origem_id, status, tipo, total_itens").eq("id", publicacaoId).maybeSingle(),
+    supabase.from("publicacao").select("id, autor_email, publicacao_origem_id, status, tipo, total_itens, aplicar_a_partir_de").eq("id", publicacaoId).maybeSingle(),
     supabase
       .from("publicacao_item")
       .select("id, entidade_tipo, entidade_id, acao, valor_anterior, valor_novo")
@@ -230,7 +232,7 @@ export async function carregarPublicacao(supabase: SupabaseClient, publicacaoId:
       .order("id"),
     supabase
       .from("analise_impacto")
-      .select("id, qtd_assinaturas, qtd_pulam_entrega, qtd_entrega_duplicada")
+      .select("id, qtd_assinaturas, qtd_pulam_entrega, qtd_entrega_duplicada, data_referencia")
       .eq("publicacao_id", publicacaoId)
       .order("gerada_em", { ascending: false })
       .limit(1)
@@ -241,8 +243,22 @@ export async function carregarPublicacao(supabase: SupabaseClient, publicacaoId:
   return {
     publicacao: pub.data as PublicacaoRow,
     itens: (itens.data ?? []) as ItemRow[],
-    analise: analise.data as { id: number; qtd_assinaturas: number; qtd_pulam_entrega: number; qtd_entrega_duplicada: number } | null,
+    analise: analise.data as AnaliseRow | null,
   };
+}
+
+export type AnaliseRow = {
+  id: number;
+  qtd_assinaturas: number;
+  qtd_pulam_entrega: number;
+  qtd_entrega_duplicada: number;
+  /** Vigência usada no cálculo (YYYY-MM-DD). Nula nas análises antigas = dia em que foi gerada. */
+  data_referencia: string | null;
+};
+
+/** Vigência efetiva: a escolhida, se ainda não passou; senão hoje. */
+export function vigenciaEfetiva(escolhida: string | null | undefined, hoje = hojeSP()) {
+  return escolhida && escolhida >= hoje ? escolhida : hoje;
 }
 
 /** Item da publicação que decide a regra da rua (Rua > Bairro > Cidade). */

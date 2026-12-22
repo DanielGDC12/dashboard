@@ -26,6 +26,7 @@ export type AuthAuditEvent =
   | "publicacao_falhou"
   | "publicacao_correcao_criada"
   | "publicacao_descartada"
+  | "publicacao_vigencia_alterada"
   // Rascunho de território (04 · Edição de área)
   | "rascunho_editado"
   | "rascunho_item_desfeito";

@@ -13,6 +13,7 @@ import {
   origemDaRegra,
   proximaData,
   selectTodos,
+  vigenciaEfetiva,
   type AcaoDer,
   type Geografia,
   type ItemRow,
@@ -229,6 +230,8 @@ export async function getRevisao(opts: { filtro: FiltroAssinatura; pagina: numbe
   }
 
   const hoje = hojeSP();
+  // Vigência escolhida (ou hoje): a análise foi calculada com ela (Fase 3.6).
+  const vigencia = vigenciaEfetiva(publicacao.aplicar_a_partir_de, hoje);
   const todas: AssinaturaView[] = impactos
     .filter((i) => i.assinatura)
     .map((i) => {
@@ -244,7 +247,7 @@ export async function getRevisao(opts: { filtro: FiltroAssinatura; pagina: numbe
         tipo: i.tipo,
         diaAntes: i.dia_anterior ?? a.dia_entrega,
         diaNovo: i.dia_novo,
-        proxima: proximaData(hoje, i.dia_novo),
+        proxima: proximaData(vigencia, i.dia_novo),
         ultima: a.ultimo_ciclo,
       };
     });
@@ -275,6 +278,7 @@ export async function getRevisao(opts: { filtro: FiltroAssinatura; pagina: numbe
     },
     diasNovos: [...new Set(diasNovos)].sort(),
     hoje,
+    vigencia,
   };
 }
 
@@ -285,7 +289,7 @@ type EnvioRow = {
   id: number;
   publicacao_id: number;
   tentativa: number;
-  endpoint: "freight" | "subscription/update";
+  endpoint: "freight" | "subscription/update" | "callback";
   lote_pagina: number;
   enviado_em: string;
   http_status: number | null;
@@ -542,7 +546,7 @@ export async function getVersao(id: number) {
       quando: e.enviado_em,
       nivel: e.erro ? ("ERR" as const) : e.http_status ? ("OK" as const) : ("--" as const),
       texto: [
-        `iota.hub · ${e.endpoint === "freight" ? "frete" : `assinaturas lote ${e.lote_pagina}`}`,
+        `iota.hub · ${e.endpoint === "freight" ? "frete" : e.endpoint === "callback" ? "resultado (callback)" : `assinaturas lote ${e.lote_pagina}`}`,
         `tentativa ${e.tentativa}`,
         e.http_status ? `HTTP ${e.http_status}` : "sem resposta",
         e.response_body?.protocolo,

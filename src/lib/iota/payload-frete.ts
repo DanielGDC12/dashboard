@@ -17,6 +17,7 @@ import {
   type ItemRow,
   type RuaRow,
 } from "./dados";
+import { aplicacaoVtex, paraPoliticaDeTeste, type PoliticaEnvio } from "./aplicacao";
 
 /** Como a mudança desce na hierarquia. A CONFIRMAR com o Iota.Hub. */
 export const PROPAGACAO = {
@@ -46,6 +47,8 @@ export type OpcoesEnvio = {
   politicaAssinaturasAtivas: string;
   callbackUrl: string | null;
   observacao: string;
+  /** Testes em produção: todas as políticas viram esta (ex. "16d9986"). */
+  politicaTeste?: string | null;
 };
 
 export function ruasDoAlvo(geo: Geografia, item: ItemRow): RuaRow[] {
@@ -151,6 +154,18 @@ export async function montarPayloadFrete(
     itens.filter((i) => i.entidade_tipo === "RUA").map((i) => i.entidade_id),
   );
 
+  const { data: politicasData, error: errPol } = await supabase
+    .from("tabela_frete")
+    .select("vtex_id, uf, dia_semana")
+    .eq("ativa", true)
+    .not("vtex_id", "is", null);
+  if (errPol) throw new Error(errPol.message);
+  const politicas = (politicasData ?? []) as PoliticaEnvio[];
+
+  // Áreas com item próprio nesta publicação: o item delas decide, não o da área-mãe.
+  const ruasComItem = new Set(itens.filter((i) => i.entidade_tipo === "RUA").map((i) => i.entidade_id));
+  const bairrosComItem = new Set(itens.filter((i) => i.entidade_tipo === "BAIRRO").map((i) => i.entidade_id));
+
   let qtdMudaDia = 0;
   if (analise) {
     const { count, error } = await supabase
@@ -168,15 +183,48 @@ export async function montarPayloadFrete(
     const ruas = ruasDoAlvo(geo, item);
     const statusAntes = item.valor_anterior?.status ?? ctx.status;
     const statusDepois = item.valor_novo?.status ?? (item.acao === "INATIVAR" ? "INATIVO" : item.acao === "ATIVAR" ? "ATIVO" : statusAntes);
+    const diasDepois = item.valor_novo?.dias ?? dias;
+    const exc = excecoes(geo, item, ruas);
+
+    // CEPs em que a IOTA mexe: sem exceções, sem ruas/bairros com item próprio e,
+    // quando a área fica liberada, só as ruas liberadas (estado ATIVO em todos os níveis).
+    const desativa = item.acao === "INATIVAR" || statusDepois === "INATIVO";
+    const statusDe = (nivel: string, id: number, atual: string | undefined) =>
+      item.entidade_tipo === nivel && item.entidade_id === id ? statusDepois : (atual ?? "ATIVO");
+    const cepsExc = new Set(exc.map((e) => e.cep));
+    const ruasAplicar = ruas.filter((r) => {
+      if (item.entidade_tipo !== "RUA" && ruasComItem.has(r.id)) return false;
+      if (item.entidade_tipo === "CIDADE" && bairrosComItem.has(r.bairro_id)) return false;
+      if (desativa) return true;
+      if (cepsExc.has(r.cep)) return false;
+      const bairro = geo.bairros.get(r.bairro_id);
+      const cidade = bairro ? geo.cidades.get(bairro.cidade_id) : undefined;
+      return (
+        statusDe("RUA", r.id, r.status) === "ATIVO" &&
+        statusDe("BAIRRO", r.bairro_id, bairro?.status) === "ATIVO" &&
+        (!cidade || statusDe("CIDADE", cidade.id, cidade.status) === "ATIVO")
+      );
+    });
+
     return {
       seq: i + 1,
       item_id: String(item.id),
       acao: ACAO_DER_PARA_IOTA[item.acao],
       alvo: ctx.alvo,
       antes: { status: statusAntes, dias_entrega: diasIota(item.valor_anterior?.dias ?? dias) },
-      depois: { status: statusDepois, dias_entrega: diasIota(item.valor_novo?.dias ?? dias) },
+      depois: { status: statusDepois, dias_entrega: diasIota(diasDepois) },
       propagacao: propagacao(item),
-      cobertura: { faixas_cep: faixasDeCeps(ruas.map((r) => r.cep)), excecoes: excecoes(geo, item, ruas) },
+      cobertura: { faixas_cep: faixasDeCeps(ruas.map((r) => r.cep)), excecoes: exc },
+      aplicacao_vtex: (() => {
+        const ap = aplicacaoVtex({
+          acao: desativa ? "DESATIVAR" : ACAO_DER_PARA_IOTA[item.acao],
+          uf: ctx.alvo.hierarquia.uf,
+          diasDepois,
+          politicas,
+          faixas: faixasDeCeps(ruasAplicar.map((r) => r.cep)),
+        });
+        return op.politicaTeste ? paraPoliticaDeTeste(ap, op.politicaTeste) : ap;
+      })(),
     };
   });
 
@@ -190,7 +238,9 @@ export async function montarPayloadFrete(
       id: String(publicacao.id),
       chave_idempotencia: `mtq-frete-${publicacao.id}-t${op.tentativa}`,
       tipo: publicacao.tipo,
-      publicacao_origem_id: publicacao.publicacao_origem_id ? String(publicacao.publicacao_origem_id) : null,
+      publicacao_origem_id: publicacao.publicacao_origem_id
+        ? { id: String(publicacao.publicacao_origem_id), tipo: publicacao.tipo }
+        : null,
       ambiente: op.ambiente,
       modo: op.modo,
       publicado_por: { usuario_id: op.publicadoPor.id, email: op.publicadoPor.email },

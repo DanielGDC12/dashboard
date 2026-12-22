@@ -10,6 +10,8 @@ import { createServerClient } from "@supabase/ssr";
 export async function proxy(request: NextRequest) {
   // Cron da Vercel: sem sessão; a rota confere o CRON_SECRET.
   if (request.nextUrl.pathname.startsWith("/api/cron/")) return NextResponse.next();
+  // Callback da IOTA: sem sessão; a rota confere o X-Callback-Token.
+  if (request.nextUrl.pathname === "/api/iota/callback") return NextResponse.next();
 
   let response = NextResponse.next({ request });
 
