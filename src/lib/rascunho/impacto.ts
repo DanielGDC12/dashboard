@@ -22,7 +22,14 @@ export type Acao = "ATIVAR" | "INATIVAR" | "DIAS";
 export type StatusArea = "ATIVO" | "INATIVO";
 export type TipoImpacto = "PULA" | "DUPLICA" | "MUDA_DIA";
 
-export type ValorItem = { status?: StatusArea; dias?: number[]; segue_regra_bairro?: boolean } | null;
+export type ValorItem = {
+  status?: StatusArea;
+  dias?: number[];
+  /** item DIAS de rua: volta a seguir o bairro */
+  segue_regra_bairro?: boolean;
+  /** item DIAS de bairro: volta a seguir a cidade */
+  segue_regra_cidade?: boolean;
+} | null;
 
 export type ItemRascunho = {
   entidade_tipo: Nivel;
@@ -89,6 +96,8 @@ export function aplicarItens(base: Base, itens: ItemRascunho[]): Base {
         rua.segue_regra_bairro = false;
         out.dias.RUA.set(rua.id, dias);
       }
+    } else if (i.entidade_tipo === "BAIRRO" && i.valor_novo?.segue_regra_cidade) {
+      out.dias.BAIRRO.delete(i.entidade_id);
     } else {
       out.dias[i.entidade_tipo].set(i.entidade_id, dias);
     }

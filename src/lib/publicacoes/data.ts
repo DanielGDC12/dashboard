@@ -54,6 +54,8 @@ export type ItemView = {
   depois: { ativa: boolean; dias: number[] };
   /** item de rua com dias próprios (regra própria) */
   propria: boolean;
+  /** bairro que deixa os dias próprios e volta a seguir a cidade */
+  segueCidade: boolean;
   statusItem: StatusItem;
   impacto: Record<TipoImpacto, number>;
 };
@@ -97,6 +99,9 @@ async function pessoas(emails: string[]): Promise<Map<string, Pessoa>> {
 }
 
 function descreverItens(geo: Geografia, itens: ItemRowStatus[], diasRua: Map<number, { dias: number[] }>): ItemView[] {
+  const diasNovosCidade = new Map(
+    itens.filter((i) => i.entidade_tipo === "CIDADE" && i.acao === "DIAS").map((i) => [i.entidade_id, i.valor_novo?.dias ?? []]),
+  );
   return itens.map((item) => {
     const ctx = alvoDoItem(geo, item);
     const dias = diasAtuais(geo, item, ctx, diasRua);
@@ -108,6 +113,9 @@ function descreverItens(geo: Geografia, itens: ItemRowStatus[], diasRua: Map<num
     const ativaDepois =
       item.acao === "ATIVAR" ? true : item.acao === "INATIVAR" ? false : (item.valor_novo?.status ?? ctx.status) === "ATIVO";
     const rua = item.entidade_tipo === "RUA" ? geo.ruas.get(item.entidade_id) : undefined;
+    // Bairro que volta a seguir a cidade: os dias dela com esta publicação, não os de quando foi editado.
+    const segueCidade = item.entidade_tipo === "BAIRRO" && item.valor_novo?.segue_regra_cidade === true;
+    const diasDaCidade = segueCidade && ctx.cidadeId ? (diasNovosCidade.get(ctx.cidadeId) ?? geo.diasRegra.CIDADE.get(ctx.cidadeId)) : undefined;
     return {
       id: item.id,
       nivel: item.entidade_tipo,
@@ -118,11 +126,15 @@ function descreverItens(geo: Geografia, itens: ItemRowStatus[], diasRua: Map<num
       cidade: ctx.alvo.hierarquia.cidade,
       uf: ctx.alvo.hierarquia.uf,
       cep: rua?.cep ?? null,
-      ruasSeguem: item.entidade_tipo === "RUA" ? 0 : ruas.filter((r) => r.segue_regra_bairro).length,
+      ruasSeguem:
+        item.entidade_tipo === "RUA"
+          ? 0
+          : ruas.filter((r) => r.segue_regra_bairro && (item.entidade_tipo === "BAIRRO" || !geo.diasRegra.BAIRRO.has(r.bairro_id))).length,
       ceps: ruas.map((r) => r.cep),
       antes: { ativa: ativaAntes, dias: item.valor_anterior?.dias ?? dias },
-      depois: { ativa: ativaDepois, dias: item.valor_novo?.dias ?? dias },
+      depois: { ativa: ativaDepois, dias: diasDaCidade ?? item.valor_novo?.dias ?? dias },
       propria: item.entidade_tipo === "RUA" && item.acao === "DIAS" && item.valor_novo?.segue_regra_bairro !== true,
+      segueCidade,
       statusItem: item.status_item ?? "PENDENTE",
       impacto: { PULA: 0, DUPLICA: 0, MUDA_DIA: 0 },
     };
@@ -481,25 +493,27 @@ export async function getVersao(id: number) {
   await requireUser();
   const supabase = await createClient();
 
-  const [{ data: pub, error }, itensRes, enviosRes, anteriorRes] = await Promise.all([
+  const [{ data: pub, error }, itens, enviosRes, anteriorRes] = await Promise.all([
     supabase
       .from("publicacao")
       .select("id, autor_email, publicacao_origem_id, status, tipo, total_itens, criado_em, publicado_em, aplicar_a_partir_de")
       .eq("id", id)
       .maybeSingle(),
-    supabase
-      .from("publicacao_item")
-      .select("id, entidade_tipo, entidade_id, acao, valor_anterior, valor_novo, status_item")
-      .eq("publicacao_id", id)
-      .order("id"),
+    selectTodos<ItemRowStatus>((de, ate) =>
+      supabase
+        .from("publicacao_item")
+        .select("id, entidade_tipo, entidade_id, acao, valor_anterior, valor_novo, status_item")
+        .eq("publicacao_id", id)
+        .order("id")
+        .range(de, ate),
+    ),
     supabase.from("publicacao_envio").select(ENVIO_COLS).eq("publicacao_id", id).order("enviado_em").order("lote_pagina"),
     supabase.from("publicacao").select("id").lt("id", id).order("id", { ascending: false }).limit(1).maybeSingle(),
   ]);
   if (error) throw new Error(error.message);
   if (!pub) return null;
-  for (const r of [itensRes, enviosRes]) if (r.error) throw new Error(r.error.message);
+  if (enviosRes.error) throw new Error(enviosRes.error.message);
 
-  const itens = (itensRes.data ?? []) as ItemRowStatus[];
   const envios = (enviosRes.data ?? []) as EnvioRow[];
   const { data: analise } = await supabase
     .from("analise_impacto")

@@ -39,6 +39,7 @@ export function LinhaMudanca({ item }: { item: ItemView }) {
       <span className="inline-flex flex-wrap gap-x-1.5 text-[15px] leading-[21.8px] text-grafite">
         Dias: <Mudanca antes={listaDias(item.antes.dias)} depois={listaDias(item.depois.dias)} tom={item.propria ? "azul" : "verde"} />
         {item.propria && <span className="text-[13px] text-[#2F6FA8]">regra própria</span>}
+        {item.segueCidade && <span className="text-[13px] text-texto-secundario">volta a seguir a cidade</span>}
       </span>
     );
   return (
@@ -56,6 +57,7 @@ export function LinhaMudanca({ item }: { item: ItemView }) {
 function sufixo(item: ItemView) {
   if (item.nivel === "BAIRRO" && item.acao === "DIAS") return ` · ${plural(item.ruasSeguem, "rua segue o bairro", "ruas seguem o bairro")}`;
   if (item.nivel === "BAIRRO") return ` · bairro (${plural(item.ceps.length, "rua", "ruas")})`;
+  if (item.nivel === "CIDADE" && item.acao === "DIAS") return ` · ${plural(item.ruasSeguem, "rua segue a cidade", "ruas seguem a cidade")}`;
   if (item.nivel === "CIDADE") return " · cidade inteira";
   return item.cep ? ` · ${formatCep(item.cep)}` : "";
 }

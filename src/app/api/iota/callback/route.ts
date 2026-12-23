@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { vigenciaEfetiva } from "@/lib/iota/dados";
-import { callbackSchema, resumoErros, tentativaDaChave, tokenConfere } from "@/lib/iota/callback";
+import { callbackSchema, resultadoPorItem, resumoErros, tentativaDaChave, tokenConfere } from "@/lib/iota/callback";
 
 /*
  * Fase 3.4 · resultado da IOTA (contrato v2). A IOTA chama esta rota depois de
@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
 
   const { data: resultado, error } = await supabase.rpc("aplicar_resultado_publicacao", {
     p_publicacao_id: publicacaoId,
-    p_itens: cb.itens.map((i) => ({ item_id: i.item_id, status: i.status, seq: i.seq ?? null })),
+    p_itens: resultadoPorItem(cb),
     p_vigencia: vigenciaEfetiva(envio.vigencia as string | null),
   });
   if (error) {

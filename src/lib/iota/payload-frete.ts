@@ -11,13 +11,16 @@ import {
   ACAO_DER_PARA_IOTA,
   carregarGeografia,
   diasEfetivosRuas,
+  diasPropriosRuas,
   diasIota,
   faixasDeCeps,
   type Geografia,
   type ItemRow,
   type RuaRow,
 } from "./dados";
+import type { Base } from "@/lib/rascunho/impacto";
 import { aplicacaoVtex, paraPoliticaDeTeste, type PoliticaEnvio } from "./aplicacao";
+import { gruposPorItem } from "./cobertura";
 
 /** Como a mudança desce na hierarquia. A CONFIRMAR com o Iota.Hub. */
 export const PROPAGACAO = {
@@ -51,12 +54,42 @@ export type OpcoesEnvio = {
   politicaTeste?: string | null;
 };
 
+/** Ruas por bairro, uma vez por geografia: uma edição da cidade pode ter centenas de itens. */
+const ruasPorBairro = new WeakMap<Geografia, Map<number, RuaRow[]>>();
+function indiceDeRuas(geo: Geografia) {
+  let indice = ruasPorBairro.get(geo);
+  if (!indice) {
+    indice = new Map();
+    for (const r of geo.ruas.values()) {
+      const lista = indice.get(r.bairro_id);
+      if (lista) lista.push(r);
+      else indice.set(r.bairro_id, [r]);
+    }
+    ruasPorBairro.set(geo, indice);
+  }
+  return indice;
+}
+
 export function ruasDoAlvo(geo: Geografia, item: ItemRow): RuaRow[] {
-  const todas = [...geo.ruas.values()];
-  if (item.entidade_tipo === "RUA") return todas.filter((r) => r.id === item.entidade_id);
-  if (item.entidade_tipo === "BAIRRO") return todas.filter((r) => r.bairro_id === item.entidade_id);
-  const bairros = new Set([...geo.bairros.values()].filter((b) => b.cidade_id === item.entidade_id).map((b) => b.id));
-  return todas.filter((r) => bairros.has(r.bairro_id));
+  if (item.entidade_tipo === "RUA") {
+    const rua = geo.ruas.get(item.entidade_id);
+    return rua ? [rua] : [];
+  }
+  const indice = indiceDeRuas(geo);
+  if (item.entidade_tipo === "BAIRRO") return indice.get(item.entidade_id) ?? [];
+  return [...geo.bairros.values()].filter((b) => b.cidade_id === item.entidade_id).flatMap((b) => indice.get(b.id) ?? []);
+}
+
+/** Cadastro publicado no formato do rascunho, para calcular o estado final de cada rua. */
+async function baseDaGeografia(supabase: SupabaseClient, geo: Geografia): Promise<Base> {
+  const comRegra = [...geo.ruas.values()].filter((r) => !r.segue_regra_bairro).map((r) => r.id);
+  return {
+    estadoAtivo: new Map([...geo.cidades.values()].map((c) => [c.id, geo.estados.get(c.estado_id)?.status === "ATIVO"])),
+    cidades: geo.cidades,
+    bairros: geo.bairros,
+    ruas: geo.ruas,
+    dias: { ...geo.diasRegra, RUA: await diasPropriosRuas(supabase, comRegra) },
+  };
 }
 
 export function alvoDoItem(geo: Geografia, item: ItemRow) {
@@ -162,9 +195,12 @@ export async function montarPayloadFrete(
   if (errPol) throw new Error(errPol.message);
   const politicas = (politicasData ?? []) as PoliticaEnvio[];
 
-  // Áreas com item próprio nesta publicação: o item delas decide, não o da área-mãe.
-  const ruasComItem = new Set(itens.filter((i) => i.entidade_tipo === "RUA").map((i) => i.entidade_id));
-  const bairrosComItem = new Set(itens.filter((i) => i.entidade_tipo === "BAIRRO").map((i) => i.entidade_id));
+  // Ruas em que cada item mexe, pelo estado final da publicação inteira (ver cobertura.ts).
+  const grupos = gruposPorItem(await baseDaGeografia(supabase, geo), itens);
+  // Área que muda de status e de dias tem dois itens: os dois levam o status final.
+  const statusNovo = new Map(
+    itens.filter((i) => i.acao !== "DIAS").map((i) => [`${i.entidade_tipo}:${i.entidade_id}`, i.acao === "ATIVAR" ? "ATIVO" : "INATIVO"]),
+  );
 
   let qtdMudaDia = 0;
   if (analise) {
@@ -177,56 +213,44 @@ export async function montarPayloadFrete(
     qtdMudaDia = count ?? 0;
   }
 
-  const alteracoes: AlteracaoFrete[] = itens.map((item, i) => {
+  const linhas = itens.flatMap((item): Omit<AlteracaoFrete, "seq">[] => {
     const ctx = alvoDoItem(geo, item);
     const dias = diasAtuais(geo, item, ctx, diasRua);
     const ruas = ruasDoAlvo(geo, item);
     const statusAntes = item.valor_anterior?.status ?? ctx.status;
-    const statusDepois = item.valor_novo?.status ?? (item.acao === "INATIVAR" ? "INATIVO" : item.acao === "ATIVAR" ? "ATIVO" : statusAntes);
+    const statusDepois = statusNovo.get(`${item.entidade_tipo}:${item.entidade_id}`) ?? statusAntes;
     const diasDepois = item.valor_novo?.dias ?? dias;
+    const desativa = statusDepois === "INATIVO";
     const exc = excecoes(geo, item, ruas);
 
-    // CEPs em que a IOTA mexe: sem exceções, sem ruas/bairros com item próprio e,
-    // quando a área fica liberada, só as ruas liberadas (estado ATIVO em todos os níveis).
-    const desativa = item.acao === "INATIVAR" || statusDepois === "INATIVO";
-    const statusDe = (nivel: string, id: number, atual: string | undefined) =>
-      item.entidade_tipo === nivel && item.entidade_id === id ? statusDepois : (atual ?? "ATIVO");
-    const cepsExc = new Set(exc.map((e) => e.cep));
-    const ruasAplicar = ruas.filter((r) => {
-      if (item.entidade_tipo !== "RUA" && ruasComItem.has(r.id)) return false;
-      if (item.entidade_tipo === "CIDADE" && bairrosComItem.has(r.bairro_id)) return false;
-      if (desativa) return true;
-      if (cepsExc.has(r.cep)) return false;
-      const bairro = geo.bairros.get(r.bairro_id);
-      const cidade = bairro ? geo.cidades.get(bairro.cidade_id) : undefined;
-      return (
-        statusDe("RUA", r.id, r.status) === "ATIVO" &&
-        statusDe("BAIRRO", r.bairro_id, bairro?.status) === "ATIVO" &&
-        (!cidade || statusDe("CIDADE", cidade.id, cidade.status) === "ATIVO")
-      );
+    // Uma linha por combinação de dias: reabrir uma cidade devolve a cada bairro os dias
+    // dele. As linhas do mesmo item repetem o item_id. Item sem rua a mudar vai sem faixas.
+    const partes = grupos.get(item.id) ?? [{ dias: diasDepois, ruaIds: [] }];
+    return partes.map((parte, n) => {
+      const faixas = faixasDeCeps(parte.ruaIds.map((id) => geo.ruas.get(id)!.cep));
+      const ap = aplicacaoVtex({
+        acao: desativa ? "DESATIVAR" : ACAO_DER_PARA_IOTA[item.acao],
+        uf: ctx.alvo.hierarquia.uf,
+        diasDepois: parte.dias,
+        politicas,
+        faixas,
+      });
+      return {
+        item_id: String(item.id),
+        acao: ACAO_DER_PARA_IOTA[item.acao],
+        alvo: ctx.alvo,
+        antes: { status: statusAntes, dias_entrega: diasIota(item.valor_anterior?.dias ?? dias) },
+        depois: { status: statusDepois, dias_entrega: diasIota(desativa ? diasDepois : parte.dias) },
+        propagacao: propagacao(item),
+        cobertura: {
+          faixas_cep: partes.length > 1 ? faixas : faixasDeCeps(ruas.map((r) => r.cep)),
+          excecoes: n === 0 ? exc : [],
+        },
+        aplicacao_vtex: op.politicaTeste ? paraPoliticaDeTeste(ap, op.politicaTeste) : ap,
+      };
     });
-
-    return {
-      seq: i + 1,
-      item_id: String(item.id),
-      acao: ACAO_DER_PARA_IOTA[item.acao],
-      alvo: ctx.alvo,
-      antes: { status: statusAntes, dias_entrega: diasIota(item.valor_anterior?.dias ?? dias) },
-      depois: { status: statusDepois, dias_entrega: diasIota(diasDepois) },
-      propagacao: propagacao(item),
-      cobertura: { faixas_cep: faixasDeCeps(ruas.map((r) => r.cep)), excecoes: exc },
-      aplicacao_vtex: (() => {
-        const ap = aplicacaoVtex({
-          acao: desativa ? "DESATIVAR" : ACAO_DER_PARA_IOTA[item.acao],
-          uf: ctx.alvo.hierarquia.uf,
-          diasDepois,
-          politicas,
-          faixas: faixasDeCeps(ruasAplicar.map((r) => r.cep)),
-        });
-        return op.politicaTeste ? paraPoliticaDeTeste(ap, op.politicaTeste) : ap;
-      })(),
-    };
   });
+  const alteracoes: AlteracaoFrete[] = linhas.map((l, i) => ({ seq: i + 1, ...l }));
 
   const porAcao = { DEFINIR_DIAS: 0, DESATIVAR: 0, ATIVAR: 0 };
   for (const a of alteracoes) porAcao[a.acao] += 1;

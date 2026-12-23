@@ -100,7 +100,11 @@ Revisão e publicação (motivo)
 | `cobertura.excecoes` | DIAS: ruas com regra própria (e bairros com regra própria, se o alvo é cidade). ATIVAR: ruas INATIVO |
 | `resumo.impacto` | última `analise_impacto` + contagem `MUDA_DIA` em `impacto_assinatura` (só informativo) |
 | `chave_idempotencia` | `mtq-frete-{pub}-t{tentativa}` |
-| `aplicacao_vtex` | `aplicacaoVtex()` com as políticas ativas de `tabela_frete` |
+| `aplicacao_vtex` | `aplicacaoVtex()` com as políticas ativas de `tabela_frete` e as ruas de `gruposPorItem()` (`cobertura.ts`) |
+
+**Um item pode ir em mais de uma linha.** Ao reabrir uma cidade ou um bairro, cada combinação de dias vira uma
+linha de `alteracoes`, com o mesmo `item_id` e `seq` diferente. No callback, o item só vale `SUCESSO` se todas as
+linhas dele vierem com sucesso. Cada CEP aparece em uma linha só, com o estado final da publicação inteira.
 
 Exemplo gerado pelo código (dados fictícios): `exemplo-freight.json`.
 

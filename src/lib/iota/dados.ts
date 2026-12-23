@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { StatusArea, ValorItem } from "@/lib/rascunho/impacto";
 import { DIA_IOTA, type AcaoIota } from "./contrato";
 
 /* Leituras e conversões compartilhadas pelos montadores de payload. */
@@ -23,8 +24,8 @@ export type ItemRow = {
   entidade_tipo: Nivel;
   entidade_id: number;
   acao: AcaoDer;
-  valor_anterior: { dias?: number[]; status?: string; segue_regra_bairro?: boolean } | null;
-  valor_novo: { dias?: number[]; status?: string; segue_regra_bairro?: boolean } | null;
+  valor_anterior: ValorItem;
+  valor_novo: ValorItem;
 };
 
 export type RuaRow = {
@@ -36,9 +37,9 @@ export type RuaRow = {
   segue_regra_bairro: boolean;
 };
 
-export type BairroRow = { id: number; cidade_id: number; zona_id: number | null; nome: string; status: string };
-export type CidadeRow = { id: number; estado_id: number; nome: string; codigo_ibge: string; status: string };
-export type EstadoRow = { id: number; sigla: string };
+export type BairroRow = { id: number; cidade_id: number; zona_id: number | null; nome: string; status: StatusArea };
+export type CidadeRow = { id: number; estado_id: number; nome: string; codigo_ibge: string; status: StatusArea };
+export type EstadoRow = { id: number; sigla: string; status: StatusArea };
 export type ZonaRow = { id: number; nome: string };
 
 export const ACAO_DER_PARA_IOTA: Record<AcaoDer, AcaoIota> = {
@@ -97,7 +98,7 @@ export async function selectTodos<T>(
 }
 
 /** Roda a consulta em lotes de ids (filtros "in" grandes estouram o tamanho da URL). */
-async function emLotes<T>(ids: number[], consulta: (lote: number[]) => Promise<T[]>, tamanho = 200): Promise<T[]> {
+export async function emLotes<T>(ids: number[], consulta: (lote: number[]) => Promise<T[]>, tamanho = 200): Promise<T[]> {
   const out: T[] = [];
   for (let i = 0; i < ids.length; i += tamanho) out.push(...(await consulta(ids.slice(i, i + tamanho))));
   return out;
@@ -183,7 +184,7 @@ export async function carregarGeografia(supabase: SupabaseClient, itens: ItemRow
   const regrasRes = { data: [...(regrasCidade?.data ?? []), ...regrasBairro] };
 
   const cidades = (cidadesRes?.data ?? []) as CidadeRow[];
-  const estadosRes = await supabase.from("estado").select("id, sigla").in("id", [...new Set(cidades.map((c) => c.estado_id))]);
+  const estadosRes = await supabase.from("estado").select("id, sigla, status").in("id", [...new Set(cidades.map((c) => c.estado_id))]);
   if (estadosRes.error) throw new Error(estadosRes.error.message);
 
   const ruas = new Map<number, RuaRow>([...ruasDosBairros, ...ruasAvulsas].map((r) => [r.id, r]));
@@ -210,6 +211,23 @@ export async function carregarGeografia(supabase: SupabaseClient, itens: ItemRow
 }
 export type Geografia = Awaited<ReturnType<typeof carregarGeografia>>;
 
+/** Dias da regra própria vigente das ruas informadas (só as que têm regra). */
+export async function diasPropriosRuas(supabase: SupabaseClient, ruaIds: number[]) {
+  const linhas = await emLotes(ruaIds, (lote) =>
+    selectTodos<{ rua_id: number; regra_entrega_dia: { dia_semana: number }[] }>((de, ate) =>
+      supabase
+        .from("regra_entrega")
+        .select("rua_id, regra_entrega_dia(dia_semana)")
+        .is("vigencia_fim", null)
+        .eq("nivel", "RUA")
+        .in("rua_id", lote)
+        .order("id")
+        .range(de, ate),
+    ),
+  );
+  return new Map(linhas.map((r) => [r.rua_id, r.regra_entrega_dia.map((d) => d.dia_semana).sort((a, b) => a - b)]));
+}
+
 /** Dias vigentes (antes da publicação) de uma rua, pela precedência Rua > Bairro > Cidade. */
 export async function diasEfetivosRuas(supabase: SupabaseClient, ruaIds: number[]) {
   const mapa = new Map<number, { dias: number[]; nivel: Nivel | null; ativa: boolean }>();
@@ -225,11 +243,14 @@ export async function diasEfetivosRuas(supabase: SupabaseClient, ruaIds: number[
 export async function carregarPublicacao(supabase: SupabaseClient, publicacaoId: number) {
   const [pub, itens, analise] = await Promise.all([
     supabase.from("publicacao").select("id, autor_email, publicacao_origem_id, status, tipo, total_itens, aplicar_a_partir_de").eq("id", publicacaoId).maybeSingle(),
-    supabase
-      .from("publicacao_item")
-      .select("id, entidade_tipo, entidade_id, acao, valor_anterior, valor_novo")
-      .eq("publicacao_id", publicacaoId)
-      .order("id"),
+    selectTodos<ItemRow>((de, ate) =>
+      supabase
+        .from("publicacao_item")
+        .select("id, entidade_tipo, entidade_id, acao, valor_anterior, valor_novo")
+        .eq("publicacao_id", publicacaoId)
+        .order("id")
+        .range(de, ate),
+    ),
     supabase
       .from("analise_impacto")
       .select("id, qtd_assinaturas, qtd_pulam_entrega, qtd_entrega_duplicada, data_referencia")
@@ -238,11 +259,11 @@ export async function carregarPublicacao(supabase: SupabaseClient, publicacaoId:
       .limit(1)
       .maybeSingle(),
   ]);
-  for (const r of [pub, itens, analise]) if (r.error) throw new Error(r.error.message);
+  for (const r of [pub, analise]) if (r.error) throw new Error(r.error.message);
   if (!pub.data) throw new Error(`Publicação ${publicacaoId} não encontrada.`);
   return {
     publicacao: pub.data as PublicacaoRow,
-    itens: (itens.data ?? []) as ItemRow[],
+    itens,
     analise: analise.data as AnaliseRow | null,
   };
 }
@@ -261,10 +282,16 @@ export function vigenciaEfetiva(escolhida: string | null | undefined, hoje = hoj
   return escolhida && escolhida >= hoje ? escolhida : hoje;
 }
 
-/** Item da publicação que decide a regra da rua (Rua > Bairro > Cidade). */
+/**
+ * Item da publicação que decide a regra da rua. Área fechada (em qualquer nível)
+ * vence os dias; depois Rua > Bairro > Cidade.
+ */
 export function origemDaRegra(itens: ItemRow[], rua: RuaRow | undefined, cidadeId: number | undefined) {
   if (!rua) return null;
+  const cobre = (i: ItemRow) =>
+    i.entidade_id === (i.entidade_tipo === "RUA" ? rua.id : i.entidade_tipo === "BAIRRO" ? rua.bairro_id : cidadeId);
   return (
+    itens.find((i) => i.acao === "INATIVAR" && cobre(i)) ??
     itens.find((i) => i.entidade_tipo === "RUA" && i.entidade_id === rua.id) ??
     itens.find(
       (i) => i.entidade_tipo === "BAIRRO" && i.entidade_id === rua.bairro_id && (i.acao !== "DIAS" || rua.segue_regra_bairro),

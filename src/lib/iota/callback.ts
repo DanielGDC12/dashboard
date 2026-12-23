@@ -45,6 +45,20 @@ export function tentativaDaChave(chave: string): number | null {
   return m ? Number(m[2]) : null;
 }
 
+/**
+ * Um resultado por item. Um item pode ir em mais de uma linha do POST /freight (uma por
+ * combinação de dias): só vale SUCESSO se todas as linhas dele deram certo.
+ */
+export function resultadoPorItem(cb: CallbackIota) {
+  const out = new Map<string, { item_id: string; status: "SUCESSO" | "ERRO"; seq: number | null }>();
+  for (const i of cb.itens) {
+    const antes = out.get(i.item_id);
+    if (!antes) out.set(i.item_id, { item_id: i.item_id, status: i.status, seq: i.seq ?? null });
+    else if (i.status === "ERRO") antes.status = "ERRO";
+  }
+  return [...out.values()];
+}
+
 /** Mensagens dos itens com erro, para o log da publicação. */
 export function resumoErros(cb: CallbackIota): string | null {
   const erros = cb.itens.filter((i) => i.status === "ERRO");

@@ -79,17 +79,20 @@ type Falha = { ok: false; erro: string };
 const dias = z.array(z.number().int().min(1).max(7)).max(7);
 const status = z.enum(["ATIVO", "INATIVO"]);
 const desejoSchema = z.discriminatedUnion("tipo", [
-  z.object({ tipo: z.enum(["CIDADE", "BAIRRO"]), id: z.number().int().positive(), status, dias }),
+  z.object({ tipo: z.literal("CIDADE"), id: z.number().int().positive(), status, dias }),
+  z.object({ tipo: z.literal("BAIRRO"), id: z.number().int().positive(), status, segueCidade: z.boolean(), dias }),
   z.object({ tipo: z.literal("RUA"), id: z.number().int().positive(), status, segueBairro: z.boolean(), dias }),
 ]);
+const id = z.number().int().positive();
 const edicaoSchema = z.object({
-  bairroId: z.number().int().positive(),
+  /** área aberta na gaveta */
+  area: z.union([z.strictObject({ bairroId: id }), z.strictObject({ cidadeId: id })]),
   desejos: z
     .array(desejoSchema)
     .min(1, "Nenhuma alteração para salvar.")
-    .max(2000)
+    .max(2000, "Altere no máximo 2.000 áreas por vez.")
     .refine(
-      (ds) => ds.every((d) => (d.tipo === "RUA" && d.segueBairro) || d.status === "INATIVO" || d.dias.length > 0),
+      (ds) => ds.every((d) => (d.tipo === "RUA" && d.segueBairro) || (d.tipo === "BAIRRO" && d.segueCidade) || d.status === "INATIVO" || d.dias.length > 0),
       "Escolha pelo menos um dia de entrega para as áreas liberadas.",
     ),
 });
@@ -104,7 +107,7 @@ export async function simularEdicaoAction(input: EdicaoInput) {
   if (!parsed.success) return { ok: false as const, erro: parsed.error.issues[0]?.message ?? "Dados inválidos." };
   try {
     const supabase = await createClient();
-    return { ok: true as const, ...(await simularEdicao(supabase, parsed.data.desejos as Desejo[], parsed.data.bairroId)) };
+    return { ok: true as const, ...(await simularEdicao(supabase, parsed.data.desejos as Desejo[], parsed.data.area)) };
   } catch (err) {
     console.error("[simular-edicao]", err);
     return { ok: false as const, erro: "Não foi possível calcular o impacto." };
@@ -132,7 +135,7 @@ export async function salvarEdicaoAction(input: EdicaoInput): Promise<({ ok: tru
     await audit("rascunho_editado", {
       email: user.email,
       userId: user.authId,
-      metadata: { publicacaoId: r.publicacaoId, bairroId: parsed.data.bairroId, alterados: r.alterados, itens: r.itens, impacto: r.impacto },
+      metadata: { publicacaoId: r.publicacaoId, ...parsed.data.area, alterados: r.alterados, itens: r.itens, impacto: r.impacto },
     });
   revalidatePath("/", "layout");
   return { ok: true, ...r };

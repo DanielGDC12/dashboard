@@ -3,8 +3,14 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/dal";
 import { pode } from "@/lib/auth/permissoes";
 import { getCidade, getPoliticas, pico, topDias } from "@/lib/territorio/data";
-import { EstadoVazio } from "@/components/painel/estados";
+import { AvisoPerfil, EstadoVazio } from "@/components/painel/estados";
 import { MapaIcon } from "@/components/publicacoes/icons";
+import { roleLabel } from "@/components/usuarios/ui";
+import { EditarCidade } from "@/components/territorio/editar-cidade";
+import { createClient } from "@/lib/supabase/server";
+import { estadoEdicaoCidade } from "@/lib/rascunho/data";
+import type { CidadeNode, EstadoNode } from "@/lib/territorio/data";
+import type { PoliticaArea } from "@/lib/territorio/frete";
 import { FreteCorte, KpiDiaFora } from "@/components/territorio/frete";
 import { diaCurto, diaNome, fmt, pct, plural } from "@/lib/territorio/status";
 import { DayFlags } from "@/components/territorio/day-flags";
@@ -42,26 +48,29 @@ import {
 } from "@/components/territorio/ui";
 
 type Params = PageProps<"/territorio/[uf]/[cidade]">["params"];
+type SearchParams = PageProps<"/territorio/[uf]/[cidade]">["searchParams"];
 
 /**
  * Figma "02c · Território — Cidade São Paulo" (2868:898). Primeira versão a partir
  * do padrão de 02a/02b: o frame não pôde ser lido no Figma ainda (limite do MCP).
  */
-export default function TerritorioCidadePage({ params }: PageProps<"/territorio/[uf]/[cidade]">) {
+export default function TerritorioCidadePage({ params, searchParams }: PageProps<"/territorio/[uf]/[cidade]">) {
   return (
     <TerritorioMain>
       <Suspense fallback={<TerritorioSkeleton />}>
-        <Cidade params={params} />
+        <Cidade params={params} searchParams={searchParams} />
       </Suspense>
     </TerritorioMain>
   );
 }
 
-async function Cidade({ params }: { params: Params }) {
-  const { uf, cidade: slug } = await params;
+async function Cidade({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
+  const [{ uf, cidade: slug }, sp] = await Promise.all([params, searchParams]);
   const [user, r, politicas] = await Promise.all([requireUser(), getCidade(uf, slug), getPoliticas()]);
   if (!r) notFound();
   const { t, estado, cidade } = r;
+  const podeEditar = pode(user, "editar");
+  const editarHref = `${cidade.href}?editar=1`;
 
   const abertos = cidade.bairros.filter((b) => b.status !== "fechado").length;
   const fechados = cidade.bairros.length - abertos;
@@ -109,8 +118,30 @@ async function Cidade({ params }: { params: Params }) {
         ]
           .filter(Boolean)
           .join(" · ")}
-        action={<EmBreveButton variant="primario">+ Bairro</EmBreveButton>}
+        action={
+          <div className="flex flex-wrap items-center gap-3">
+            <EmBreveButton variant="escuro-outline">+ Bairro</EmBreveButton>
+            {podeEditar && (
+              <PillLink href={editarHref} variant="primario">
+                Editar cidade
+              </PillLink>
+            )}
+          </div>
+        }
       />
+
+      {!podeEditar && (
+        <AvisoPerfil>
+          Você está como <strong className="font-bold">{roleLabel(user.role)}</strong>: pode consultar áreas, dias e assinantes, mas não editar
+          nem publicar.
+        </AvisoPerfil>
+      )}
+
+      {podeEditar && sp.editar !== undefined && (
+        <Suspense fallback={null}>
+          <EdicaoCidade estado={estado} cidade={cidade} politicas={politicas} />
+        </Suspense>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-[12px] font-bold uppercase tracking-[0.6px] text-texto-secundario">Dias padrão dos bairros</span>
@@ -159,15 +190,22 @@ async function Cidade({ params }: { params: Params }) {
           icone={<MapaIcon className="size-7" />}
           titulo={`${cidade.nome} ainda não tem ruas liberadas`}
           acoes={
-            <PillLink href="#bairros" variant="escuro-outline">
-              Ver bairros
-            </PillLink>
+            <>
+              <PillLink href="#bairros" variant="escuro-outline">
+                Ver bairros
+              </PillLink>
+              {podeEditar && (
+                <PillLink href={editarHref} variant="destaque">
+                  Editar cidade
+                </PillLink>
+              )}
+            </>
           }
         >
           {cidade.ruasTotal === 1 ? "A única rua aparece" : `As ${fmt(cidade.ruasTotal)} ruas aparecem`} no mapa em tom apagado.{" "}
           {!cidade.ativo
             ? "Elas só recebem entrega depois que a cidade for liberada."
-            : pode(user, "editar")
+            : podeEditar
               ? "Abra um bairro para liberar ele inteiro ou só algumas ruas."
               : "Quem libera ruas é a Gestão ou a Logística."}
         </EstadoVazio>
@@ -220,5 +258,24 @@ async function Cidade({ params }: { params: Params }) {
         />
       </SectionCard>
     </FiltroProvider>
+  );
+}
+
+/** Gaveta da cidade com o estado do rascunho (publicado + pendente) dela e dos bairros. */
+async function EdicaoCidade({ estado, cidade, politicas }: { estado: EstadoNode; cidade: CidadeNode; politicas: PoliticaArea[] }) {
+  const e = await estadoEdicaoCidade(await createClient(), cidade.id);
+  if (!e) return null;
+  return (
+    <EditarCidade
+      fecharHref={cidade.href}
+      estadoAtivo={e.estadoAtivo}
+      estadoNome={estado.nome}
+      uf={cidade.uf}
+      politicas={politicas.filter((p) => p.uf === cidade.uf)}
+      cidade={{ id: cidade.id, nome: cidade.nome, assinantes: cidade.assinantes, rascunho: e.cidade.rascunho }}
+      bairros={cidade.bairros
+        .filter((b) => e.bairros.has(b.id))
+        .map((b) => ({ id: b.id, nome: b.nome, assinantes: b.assinantes, ruas: b.ruasTotal, ...e.bairros.get(b.id)! }))}
+    />
   );
 }
