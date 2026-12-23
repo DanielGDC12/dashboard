@@ -144,7 +144,7 @@ function MapaDaRegiao({
 }) {
   const router = useRouter();
   const filtro = useFiltroAtual();
-  const [aba, setAba] = useState<Aba>("vtex");
+  const [aba, setAba] = useState<Aba>("areas");
   const [mapa, setMapa] = useState<MapLibreMap | null>(null);
   const [carregandoCep, setCarregandoCep] = useState(true);
   const [dica, setDica] = useState<Dica>(null);

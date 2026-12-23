@@ -69,7 +69,7 @@ async function Revisao({ searchParams }: { searchParams: PageProps<"/publicacoes
     );
   }
 
-  const { publicacao, autor } = r;
+  const { publicacao, edicao } = r;
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 border-b border-cinza pb-[18px]">
@@ -83,8 +83,8 @@ async function Revisao({ searchParams }: { searchParams: PageProps<"/publicacoes
           )}
         </div>
         <p className="pt-[9px] text-[14px] leading-[20.3px] text-texto-secundario">
-          Editado por {autor.nome}
-          {autor.role ? ` (${ROLE_LABEL[autor.role]})` : ""} {haQuanto(publicacao.criado_em)}
+          Editado por {edicao.autor.nome}
+          {edicao.autor.role ? ` (${ROLE_LABEL[edicao.autor.role]})` : ""} {haQuanto(edicao.em)}
           {r.cidades.length ? ` · ${r.cidades.join(", ")}` : ""}
         </p>
       </div>

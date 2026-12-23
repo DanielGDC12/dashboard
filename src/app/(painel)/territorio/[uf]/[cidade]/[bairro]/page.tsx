@@ -51,9 +51,8 @@ type Params = PageProps<"/territorio/[uf]/[cidade]/[bairro]">["params"];
 type SearchParams = PageProps<"/territorio/[uf]/[cidade]/[bairro]">["searchParams"];
 
 /**
- * Figma "03 · Território — Bairro Pinheiros" (2868:1398). Primeira versão a partir
- * das regras do layout (ruas com regra própria, flags de dia); o frame ainda não
- * pôde ser lido no Figma (limite do MCP).
+ * Figma "03 · Território — Bairro Pinheiros" (2868:1398): dias do bairro,
+ * mapa e ruas (com regra própria e os dias na VTEX). A edição abre na gaveta (04).
  */
 export default function TerritorioBairroPage({ params, searchParams }: PageProps<"/territorio/[uf]/[cidade]/[bairro]">) {
   return (
@@ -74,7 +73,8 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
   const { t, estado, cidade, bairro } = r;
 
   const fechado = bairro.status === "fechado";
-  const top = topDias(bairro.entregas, 2);
+  // todos os dias com entrega, na ordem da semana
+  const porDia = topDias(bairro.entregas, 7).sort((a, b) => a.dia - b.dia);
   const p = pico(bairro.entregas);
   const visao = visaoBairro(cidade, bairro);
 
@@ -94,7 +94,7 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
         </span>,
         <StatusTag key="s" status={status} genero="f" />,
         <VtexCelula key="v" liberada={rua.liberada} dias={rua.dias} vtexDias={rua.vtexDias} />,
-        <DayFlags key="d" dias={rua.dias} propria={rua.propria} compact apagado={!rua.liberada} />,
+        <DayFlags key="d" dias={rua.dias} propria={rua.propria} compact soLigados apagado={!rua.liberada} />,
         <Num key="a" n={fmt(rua.assinantes)} muted={rua.assinantes === 0} />,
         rua.propria ? <PropriaTag key="x" /> : <span key="x" />,
       ],
@@ -179,9 +179,9 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
           )}
         </KpiCard>
         <KpiCard label="Entregas por dia">
-          {top.length ? (
+          {porDia.length ? (
             <p className="text-[15px] leading-[25.5px] text-grafite">
-              {top.map((d, i) => (
+              {porDia.map((d, i) => (
                 <span key={d.dia}>
                   {i > 0 && " · "}
                   <strong className="font-bold">{diaCurto(d.dia)}</strong> {fmt(d.total)}

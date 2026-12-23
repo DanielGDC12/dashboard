@@ -158,7 +158,21 @@ async function Historico({ searchParams }: { searchParams: PageProps<"/publicaco
         Publicação por região e sem publicação parcial: se um CEP falhar, só aquela região fica pendente e a VTEX mantém o estado anterior.
       </p>
 
-      <Card id="trilha" titulo="Trilha de alterações · imutável" icone={<CadeadoIcon />}>
+      <Card
+        id="trilha"
+        titulo="Trilha de alterações · imutável"
+        icone={<CadeadoIcon />}
+        acao={
+          pode(user, "ver_auditoria") ? (
+            <Link
+              href="/usuarios/auditoria"
+              className="text-[14px] font-semibold leading-6 text-verde underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-verde"
+            >
+              Ver auditoria completa
+            </Link>
+          ) : undefined
+        }
+      >
         {!trilha.length && <EstadoVazio icone={<CadeadoIcon className="size-7" />} titulo="Nada registrado ainda" />}
         <div className="-mx-6 overflow-x-auto px-6" hidden={!trilha.length}>
           <table className="w-full min-w-[720px] border-separate border-spacing-0 text-left">

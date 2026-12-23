@@ -274,12 +274,25 @@ export async function getRevisao(opts: { filtro: FiltroAssinatura; pagina: numbe
   if (!diasNovos.length)
     for (const v of views) if (v.acao === "DIAS") for (const d of v.depois.dias) if (!v.antes.dias.includes(d)) diasNovos.push(d);
 
-  const autor = (await pessoas([publicacao.autor_email])).get(publicacao.autor_email)!;
+  // Última edição do rascunho; sem registro (correção recém-criada), vale a criação.
+  const { data: ultima, error: eUltima } = await supabase
+    .from("rascunho_alteracao")
+    .select("usuario_email, criado_em")
+    .eq("publicacao_id", publicacao.id)
+    .order("criado_em", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (eUltima) console.error("[publicacoes] última edição", eUltima.message);
+  const editor = (ultima?.usuario_email as string | undefined) ?? publicacao.autor_email;
+  const edicao = {
+    autor: (await pessoas([editor])).get(editor)!,
+    em: (ultima?.criado_em ?? rev.criado_em) as string,
+  };
 
   return {
     vazio: false as const,
-    publicacao: { ...publicacao, criado_em: rev.criado_em as string },
-    autor,
+    publicacao,
+    edicao,
     itens: views,
     cidades,
     analise,

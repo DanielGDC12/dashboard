@@ -51,8 +51,8 @@ type Params = PageProps<"/territorio/[uf]/[cidade]">["params"];
 type SearchParams = PageProps<"/territorio/[uf]/[cidade]">["searchParams"];
 
 /**
- * Figma "02c · Território — Cidade São Paulo" (2868:898). Primeira versão a partir
- * do padrão de 02a/02b: o frame não pôde ser lido no Figma ainda (limite do MCP).
+ * Figma "02c · Território — Cidade São Paulo" (2868:898). Sem zonas na lista: o
+ * território real (VTEX + CNEFE) não traz essa divisão.
  */
 export default function TerritorioCidadePage({ params, searchParams }: PageProps<"/territorio/[uf]/[cidade]">) {
   return (
@@ -78,9 +78,7 @@ async function Cidade({ params, searchParams }: { params: Params; searchParams: 
   const p = pico(cidade.entregas);
   const visao = await visaoCidade(cidade);
   const legenda = { liberado: "Liberado", parcial: "Parcial", fechado: "Fechado" };
-  const bairros = [...cidade.bairros].sort(
-    (a, b) => (a.zona?.nome ?? "~").localeCompare(b.zona?.nome ?? "~") || a.nome.localeCompare(b.nome),
-  );
+  const bairros = [...cidade.bairros].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
   const linhas: Linha[] = bairros.map((b) => {
     const fechado = b.status === "fechado";
@@ -89,12 +87,9 @@ async function Cidade({ params, searchParams }: { params: Params; searchParams: 
       status: b.status,
       celulas: [
         <NomeLink key="n" href={b.href} nome={b.nome} fechado={fechado} />,
-        <span key="z" className="text-texto-secundario">
-          {b.zona?.nome ?? "—"}
-        </span>,
         <StatusTag key="s" status={b.status} />,
         <PctCell key="p" pct={b.pct} status={b.status} />,
-        <DayFlags key="d" dias={b.dias} compact apagado={fechado} />,
+        <DayFlags key="d" dias={b.dias} compact soLigados apagado={fechado} />,
         <Num key="a" n={fmt(b.assinantes)} muted={b.assinantes === 0} />,
         <PillLink key="x" href={b.href} variant="neutro">
           Abrir
@@ -119,14 +114,11 @@ async function Cidade({ params, searchParams }: { params: Params; searchParams: 
           .filter(Boolean)
           .join(" · ")}
         action={
-          <div className="flex flex-wrap items-center gap-3">
-            <EmBreveButton variant="escuro-outline">+ Bairro</EmBreveButton>
-            {podeEditar && (
-              <PillLink href={editarHref} variant="primario">
-                Editar cidade
-              </PillLink>
-            )}
-          </div>
+          podeEditar ? (
+            <PillLink href={editarHref} variant="primario">
+              Editar cidade
+            </PillLink>
+          ) : undefined
         }
       />
 
@@ -235,7 +227,6 @@ async function Cidade({ params, searchParams }: { params: Params; searchParams: 
       <SectionCard
         id="bairros"
         title="Bairros"
-        subtitle={cidade.zonas.length ? "Agrupados por zona" : undefined}
         action={
           <EmBreveButton variant="escuro-outline">
             <DownloadIcon />
@@ -246,7 +237,6 @@ async function Cidade({ params, searchParams }: { params: Params; searchParams: 
         <AreaTable
           colunas={[
             { label: "Bairro" },
-            { label: "Zona" },
             { label: "Status" },
             { label: "% Liberada" },
             { label: "Dias" },
