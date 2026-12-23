@@ -23,6 +23,7 @@ import {
   nivelBrasil,
   nivelCidade,
   nivelEstado,
+  opcoesBairros,
 } from "@/components/territorio/shared";
 import {
   EmBreveButton,
@@ -91,7 +92,7 @@ async function Cidade({ params }: { params: Params }) {
 
   return (
     <FiltroProvider>
-      <LevelBar niveis={[nivelBrasil(t), nivelEstado(t, estado), nivelCidade(estado, cidade)]} proximo="Bairro" />
+      <LevelBar niveis={[nivelBrasil(t), nivelEstado(t, estado), nivelCidade(estado, cidade)]} proximo="Bairro" opcoes={opcoesBairros(cidade)} />
 
       <PageHead
         title={cidade.nome}

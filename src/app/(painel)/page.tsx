@@ -11,7 +11,7 @@ import { DayFlags } from "@/components/territorio/day-flags";
 import { AreaTable, FiltroProvider, type Linha } from "@/components/territorio/filtro";
 import { DownloadIcon } from "@/components/territorio/icons";
 import { LevelBar } from "@/components/territorio/level-bar";
-import { KpiGrid, NomeLink, Num, PctCell, TerritorioMain, TerritorioSkeleton, nivelBrasil } from "@/components/territorio/shared";
+import { KpiGrid, NomeLink, Num, PctCell, TerritorioMain, TerritorioSkeleton, nivelBrasil, opcoesEstados } from "@/components/territorio/shared";
 import {
   EmBreveButton,
   KpiCard,
@@ -117,7 +117,7 @@ async function Brasil() {
       <LevelBar
         niveis={[nivelBrasil(t)]}
         proximo="Estado"
-        proximoDica="Escolha na busca ou na lista"
+        opcoes={opcoesEstados(t)}
         acoes={
           <>
             <EmBreveButton variant="destaque">+ Estado</EmBreveButton>

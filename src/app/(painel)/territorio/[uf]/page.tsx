@@ -21,6 +21,7 @@ import {
   chipOpcoes,
   nivelBrasil,
   nivelEstado,
+  opcoesCidades,
 } from "@/components/territorio/shared";
 import {
   EmBreveButton,
@@ -91,6 +92,7 @@ async function Estado({ params }: { params: PageProps<"/territorio/[uf]">["param
       <LevelBar
         niveis={[nivelBrasil(t), nivelEstado(t, estado)]}
         proximo="Cidade"
+        opcoes={opcoesCidades(estado)}
         acoes={
           <>
             <EmBreveButton variant="destaque">+ Estado</EmBreveButton>

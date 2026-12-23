@@ -454,6 +454,7 @@ const num = (x: number | string | null) => (x == null ? null : Number(x));
 
 /** Ruas de um bairro com a regra efetiva, os dias na VTEX e os assinantes (RPC territorio_ruas). */
 export const getRuasDoBairro = cache(async (bairroId: number): Promise<RuaNode[]> => {
+  await requireUser();
   const supabase = await createClient();
   const rows = await fetchAll<RuaRow>("territorio_ruas", (a, b) => supabase.rpc("territorio_ruas", { p_bairro_id: bairroId }).range(a, b));
   return rows.map((r) => {
@@ -479,6 +480,8 @@ export const getRuasDoBairro = cache(async (bairroId: number): Promise<RuaNode[]
 // Políticas de envio (frete, prazo e corte por UF e dia)
 // ---------------------------------------------------------------------------
 export const getPoliticas = cache(async (): Promise<PoliticaArea[]> => {
+  // Antes do cliente do Supabase (que usa Date.now()): espera a requisição, sem prerender.
+  await requireUser();
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("tabela_frete")

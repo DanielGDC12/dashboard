@@ -5,6 +5,7 @@ import type { AreaStatus } from "@/lib/territorio/status";
 import type { EscopoBusca } from "@/app/(painel)/territorio/actions";
 import { Busca } from "./busca";
 import type { ChipOpcao, FiltroKey } from "./filtro";
+import type { Opcao } from "./escolha-nivel";
 import type { Nivel } from "./level-bar";
 import { ProgressBar } from "./ui";
 
@@ -69,6 +70,11 @@ export function Num({ n, muted }: { n: string | number; muted?: boolean }) {
 // ---------------------------------------------------------------------------
 // Níveis do seletor
 // ---------------------------------------------------------------------------
+export const opcoesEstados = (t: Territorio): Opcao[] =>
+  t.estados.map((x) => ({ nome: `${x.nome} · ${x.sigla}`, href: x.href, status: x.status }));
+export const opcoesCidades = (e: EstadoNode): Opcao[] => e.cidades.map((x) => ({ nome: x.nome, href: x.href, status: x.status }));
+export const opcoesBairros = (c: CidadeNode): Opcao[] => c.bairros.map((x) => ({ nome: x.nome, href: x.href, status: x.status }));
+
 export function nivelBrasil(t: Territorio): Nivel {
   return { rotulo: "País", nome: "Brasil", href: "/", pct: t.brasil.pct, status: t.brasil.status };
 }
@@ -80,7 +86,7 @@ export function nivelEstado(t: Territorio, e: EstadoNode): Nivel {
     href: e.href,
     pct: e.pct,
     status: e.status,
-    irmaos: t.estados.map((x) => ({ nome: `${x.nome} · ${x.sigla}`, href: x.href, status: x.status })),
+    irmaos: opcoesEstados(t),
   };
 }
 
@@ -91,7 +97,7 @@ export function nivelCidade(e: EstadoNode, c: CidadeNode): Nivel {
     href: c.href,
     pct: c.pct,
     status: c.status,
-    irmaos: e.cidades.map((x) => ({ nome: x.nome, href: x.href, status: x.status })),
+    irmaos: opcoesCidades(e),
   };
 }
 
@@ -102,7 +108,7 @@ export function nivelBairro(c: CidadeNode, b: BairroNode): Nivel {
     href: b.href,
     pct: b.pct,
     status: b.status,
-    irmaos: c.bairros.map((x) => ({ nome: x.nome, href: x.href, status: x.status })),
+    irmaos: opcoesBairros(c),
   };
 }
 
