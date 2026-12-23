@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assinaturaVtexSchema, normalizarCep, projetarAssinatura, type AssinaturaLocal, type AssinaturaVtex } from "./projecao";
-import { TAMANHO_PAGINA, buscarAssinatura, cepsDosEnderecos, listarPorStatus, vtexConfig, type StatusConsulta } from "./vtex";
+import { PrazoEsgotado, TAMANHO_PAGINA, buscarAssinatura, cepsDosEnderecos, listarPorStatus, vtexConfig, type StatusConsulta } from "./vtex";
 
 /*
  * Sincronização VTEX → public.assinatura (só leitura na VTEX), em etapas.
@@ -19,6 +19,8 @@ import { TAMANHO_PAGINA, buscarAssinatura, cepsDosEnderecos, listarPorStatus, vt
  * Etapas: o plano Hobby da Vercel corta a função em 300 s. Cada etapa roda até
  * `prazo`, guarda o cursor em sincronizacao.resumo e devolve `continuar`; a rota
  * do cron chama a próxima etapa. Uma sincronização por vez (EM_ANDAMENTO).
+ * Uma etapa cortada no meio deixa a linha EM_ANDAMENTO: a próxima chamada do cron
+ * retoma do cursor em vez de recomeçar (RETOMAR_MS).
  *
  * Grava com o service role: os usuários do painel só leem assinatura.
  */
@@ -71,6 +73,16 @@ const CONCORRENCIA = Math.max(1, Number(process.env.VTEX_SYNC_CONCORRENCIA ?? 3)
 const MAX_ETAPAS = Math.max(1, Number(process.env.VTEX_SYNC_MAX_ETAPAS ?? 20));
 /** EM_ANDAMENTO sem atualizar há mais que isso = etapa interrompida. */
 const ABANDONADA_MS = 10 * 60_000;
+/** Interrompida há menos que isso desde o início: retoma. Mais velha: recomeça. */
+const RETOMAR_MS = 12 * 60 * 60_000;
+/** Tempo extra, depois do prazo, para terminar o grupo de páginas que já começou. */
+const TOLERANCIA_MS = 30_000;
+
+/** Não grava nada há mais de ABANDONADA_MS: a etapa foi cortada. */
+export function estaParada(resumo: unknown, iniciadaEm: string) {
+  const visto = Date.parse((resumo as Partial<ResumoSincronizacao> | null)?.atualizadoEm ?? iniciadaEm);
+  return Date.now() - visto >= ABANDONADA_MS;
+}
 
 function resumoInicial(): ResumoSincronizacao {
   return {
@@ -94,7 +106,7 @@ function resumoInicial(): ResumoSincronizacao {
 
 export type Abertura = { ok: true; id: number } | { ok: false; motivo: string };
 
-/** Abre uma sincronização nova ou confirma a retomada de `continuar`. */
+/** Abre uma sincronização nova, retoma uma interrompida ou confirma a retomada de `continuar`. */
 export async function abrirSincronizacao(opts: { tipo: TipoSincronizacao; continuar?: number | null; usuarioEmail?: string | null }): Promise<Abertura> {
   const admin = createAdminClient();
 
@@ -109,11 +121,16 @@ export async function abrirSincronizacao(opts: { tipo: TipoSincronizacao; contin
     .from("sincronizacao")
     .select("id, resumo, iniciada_em")
     .eq("origem", "VTEX")
-    .eq("status", "EM_ANDAMENTO");
+    .eq("status", "EM_ANDAMENTO")
+    .order("id", { ascending: false });
   if (e1) return { ok: false, motivo: e1.message };
   for (const s of abertas ?? []) {
-    const visto = Date.parse((s.resumo as ResumoSincronizacao | null)?.atualizadoEm ?? s.iniciada_em);
-    if (Date.now() - visto < ABANDONADA_MS) return { ok: false, motivo: `Já há uma sincronização em andamento (${s.id}).` };
+    const etapas = (s.resumo as Partial<ResumoSincronizacao> | null)?.etapas ?? 0;
+    if (!estaParada(s.resumo, s.iniciada_em)) return { ok: false, motivo: `Já há uma sincronização em andamento (${s.id}).` };
+    if (etapas < MAX_ETAPAS && Date.now() - Date.parse(s.iniciada_em) < RETOMAR_MS) {
+      console.info("[assinaturas] retomando a sincronização interrompida", s.id);
+      return { ok: true, id: s.id };
+    }
     await finalizar(admin, s.id, (s.resumo as ResumoSincronizacao | null) ?? resumoInicial(), s.iniciada_em, "Interrompida: a etapa parou de responder.");
   }
 
@@ -136,7 +153,7 @@ export async function executarEtapa(id: number, prazo: number): Promise<{ contin
   if (error || !linha) return { continuar: false, erro: error?.message ?? `Sincronização ${id} não encontrada.` };
   if (linha.status !== "EM_ANDAMENTO") return { continuar: false, erro: null };
 
-  const resumo: ResumoSincronizacao = { ...resumoInicial(), ...(linha.resumo as Partial<ResumoSincronizacao> | null) };
+  let resumo: ResumoSincronizacao = { ...resumoInicial(), ...(linha.resumo as Partial<ResumoSincronizacao> | null) };
   // sincronizado_em de tudo que esta sincronização gravar (ms, sem fuso, para comparar igual)
   const inicio = new Date(linha.iniciada_em).toISOString();
   resumo.etapas += 1;
@@ -144,13 +161,23 @@ export async function executarEtapa(id: number, prazo: number): Promise<{ contin
 
   try {
     if (resumo.etapas > MAX_ETAPAS) throw new Error(`Passou de ${MAX_ETAPAS} etapas (VTEX_SYNC_MAX_ETAPAS).`);
-    const cfg = vtexConfig();
+    const cfg = { ...vtexConfig(), limite: prazo + TOLERANCIA_MS };
     const ctx: Contexto = { admin, cfg, ruaDoCep: new Map(), resumo, inicio };
 
     while (Date.now() < prazo) {
       const fase = resumo.cursor.fase;
       if (fase === "FIM") break;
-      const terminou = fase === "CONFERIR" ? await conferirLote(ctx) : await lerGrupo(ctx, fase);
+      const antes = structuredClone(resumo);
+      let terminou: boolean;
+      try {
+        terminou = fase === "CONFERIR" ? await conferirLote(ctx) : await lerGrupo(ctx, fase);
+      } catch (err) {
+        if (!(err instanceof PrazoEsgotado)) throw err;
+        // O grupo ficou pela metade: volta ao cursor e às contagens de antes; a próxima etapa repete.
+        resumo = antes;
+        await salvar(admin, id, resumo);
+        break;
+      }
       if (terminou) resumo.cursor = { fase: ORDEM_FASES[ORDEM_FASES.indexOf(fase) + 1], pagina: 1, ultimaPagina: null, ultimoId: "" };
       await salvar(admin, id, resumo);
     }

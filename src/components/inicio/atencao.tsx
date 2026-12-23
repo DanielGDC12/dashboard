@@ -24,7 +24,7 @@ export async function AtencaoLista() {
     console.error("[inicio] atencao", err);
     return <Aviso>Não foi possível ler os alertas agora. Recarregue a página para tentar de novo.</Aviso>;
   }
-  const vazio = !a.situacoes.length && !a.politicas.length && !a.copiaFalhou && a.copiaEm && a.feriados.lidos && !a.feriados.erro && !a.feriados.faltam.length;
+  const vazio = !a.situacoes.length && !a.politicas.length && !a.copiaFalhou && !a.copiaAndando?.parada && a.copiaEm && a.feriados.lidos && !a.feriados.erro && !a.feriados.faltam.length;
 
   return (
     <>
@@ -33,6 +33,14 @@ export async function AtencaoLista() {
         {a.copiaFalhou && (
           <li className={ITEM}>
             <Texto titulo="A cópia das assinaturas falhou" detalhe={`${quando(a.copiaFalhou.em)} · ${a.copiaFalhou.erro ?? "sem detalhe"}`} />
+          </li>
+        )}
+        {a.copiaAndando?.parada && (
+          <li className={ITEM}>
+            <Texto
+              titulo="A cópia das assinaturas parou no meio"
+              detalhe={`Começou ${quando(a.copiaAndando.desde).toLowerCase()}. A próxima rodada do cron continua de onde ela parou.`}
+            />
           </li>
         )}
         {(a.feriados.erro || !a.feriados.lidos) && (
@@ -71,7 +79,10 @@ export async function AtencaoLista() {
         ))}
       </ul>
       <p className="py-3 text-[13px] leading-[18.9px] text-texto-secundario">
-        {a.copiaEm ? `Assinaturas copiadas da VTEX: ${quando(a.copiaEm).toLowerCase()}.` : "A cópia das assinaturas da VTEX ainda não foi feita."}
+        {a.copiaEm
+          ? `Última cópia completa das assinaturas da VTEX: ${quando(a.copiaEm).toLowerCase()}.`
+          : "Nenhuma cópia das assinaturas da VTEX terminou ainda: os números podem estar incompletos."}
+        {a.copiaAndando && !a.copiaAndando.parada && ` Cópia em andamento desde ${quando(a.copiaAndando.desde).toLowerCase()}.`}
       </p>
     </>
   );

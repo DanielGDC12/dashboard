@@ -29,10 +29,15 @@ export function vtexConfig() {
     appKey,
     appToken,
     timeoutMs: Number(process.env.VTEX_TIMEOUT_MS ?? 20_000),
+    /** Hora (epoch ms) em que as leituras param com PrazoEsgotado. Null = sem limite. */
+    limite: null as number | null,
   };
 }
 
 export type Config = ReturnType<typeof vtexConfig>;
+
+/** O tempo da etapa acabou no meio de uma leitura: não é falha, a próxima etapa repete. */
+export class PrazoEsgotado extends Error {}
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -58,8 +63,16 @@ export async function getVtex<T>(cfg: Config, path: string, params: Record<strin
   const url = new URL(path, cfg.baseUrl);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
+  const resta = () => (cfg.limite == null ? Infinity : cfg.limite - Date.now());
+  // Nunca espera além do limite: a Vercel cortaria a função sem salvar o andamento.
+  const esperar = async (ms: number) => {
+    if (ms >= resta()) throw new PrazoEsgotado(`O tempo da etapa acabou em ${path}.`);
+    await espera(ms);
+  };
+
   let ultimoErro = "";
   for (let tentativa = 1; tentativa <= 4; tentativa++) {
+    if (resta() <= 0) throw new PrazoEsgotado(`O tempo da etapa acabou em ${path}.`);
     try {
       const res = await fetch(url, {
         headers: {
@@ -70,7 +83,7 @@ export async function getVtex<T>(cfg: Config, path: string, params: Record<strin
           ...headers,
         },
         cache: "no-store",
-        signal: AbortSignal.timeout(cfg.timeoutMs),
+        signal: AbortSignal.timeout(Math.max(1, Math.min(cfg.timeoutMs, resta()))),
       });
       if (res.status === 404) return { status: 404, body: null, total: null };
       if (res.ok) {
@@ -83,12 +96,12 @@ export async function getVtex<T>(cfg: Config, path: string, params: Record<strin
       ultimoErro = `VTEX respondeu ${res.status} em ${path}`;
       if (res.status !== 429 && res.status < 500) throw new Error(ultimoErro);
       const retryAfter = Number(res.headers.get("retry-after"));
-      await espera(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 500 * 2 ** tentativa);
+      await esperar(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 500 * 2 ** tentativa);
     } catch (err) {
       const e = err as Error;
-      if (e.message.startsWith("VTEX")) throw e;
+      if (e instanceof PrazoEsgotado || e.message.startsWith("VTEX")) throw e;
       ultimoErro = e.name === "TimeoutError" ? `VTEX não respondeu em ${cfg.timeoutMs / 1000}s (${path})` : `Falha de rede na VTEX (${path}): ${e.message}`;
-      await espera(500 * 2 ** tentativa);
+      await esperar(500 * 2 ** tentativa);
     }
   }
   throw new Error(ultimoErro);
@@ -158,7 +171,7 @@ export async function cepsDosEnderecos(cfg: Config, addressIds: string[]): Promi
       const { body: doc } = await getVtex<DocEndereco>(cfg, `/api/dataentities/AD/documents/${id}`, { _fields: "postalCode" });
       ceps.set(id, doc?.postalCode ?? null);
     } catch (err) {
-      if (ehRecusa(err)) throw err;
+      if (err instanceof PrazoEsgotado || ehRecusa(err)) throw err;
       console.warn("[assinaturas] CEP não lido no Master Data AD:", (err as Error).message);
       ceps.set(id, null);
     }

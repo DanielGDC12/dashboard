@@ -164,9 +164,11 @@ function AvisoCopia({ ultima, ultimaOk }: { ultima: Copia | null; ultimaOk: Copi
   if (!ultimaOk) {
     return (
       <LacunaNote>
-        {ultima?.status === "EM_ANDAMENTO"
-          ? `A primeira cópia das assinaturas está sendo feita (desde ${quando(ultima.iniciadaEm)}). Volte em alguns minutos.`
-          : "A cópia das assinaturas ainda não foi feita. Ela roda todo dia entre 06:00 e 06:59; para a primeira carga, rode o cron na Vercel (Settings → Cron Jobs → Run)."}
+        {ultima?.parada
+          ? `A primeira cópia das assinaturas parou no meio (começou em ${quando(ultima.iniciadaEm)}), e a lista está incompleta. Rode o cron de novo na Vercel (Settings → Cron Jobs → Run): ela continua de onde parou.`
+          : ultima?.status === "EM_ANDAMENTO"
+          ? `A primeira cópia das assinaturas está sendo feita (desde ${quando(ultima.iniciadaEm)}). Até terminar, a lista está incompleta. Volte em alguns minutos.`
+          : "Nenhuma cópia das assinaturas terminou ainda, então a lista pode estar incompleta. Ela roda todo dia entre 06:00 e 06:59; para a primeira carga, rode o cron na Vercel (Settings → Cron Jobs → Run)."}
         {ultima?.status === "FALHA" && ` A última tentativa (${quando(ultima.iniciadaEm)}) falhou: ${ultima.erro ?? "sem detalhe"}.`}
       </LacunaNote>
     );
@@ -174,7 +176,9 @@ function AvisoCopia({ ultima, ultimaOk }: { ultima: Copia | null; ultimaOk: Copi
   if (ultima && ultima !== ultimaOk && ultima.iniciadaEm !== ultimaOk.iniciadaEm) {
     return (
       <LacunaNote>
-        {ultima.status === "EM_ANDAMENTO"
+        {ultima.parada
+          ? `A atualização de ${quando(ultima.iniciadaEm)} parou no meio. A lista mistura a cópia de ${quando(ultimaOk.iniciadaEm)} com o que já foi atualizado; o cron continua de onde parou.`
+          : ultima.status === "EM_ANDAMENTO"
           ? `Atualizando a cópia desde ${quando(ultima.iniciadaEm)}. Enquanto isso, a lista mistura a cópia de ${quando(ultimaOk.iniciadaEm)} com o que já foi atualizado.`
           : `A atualização de ${quando(ultima.iniciadaEm)} falhou (${ultima.erro ?? "sem detalhe"}). A lista é da cópia de ${quando(ultimaOk.iniciadaEm)}, com o que a tentativa chegou a atualizar.`}
       </LacunaNote>

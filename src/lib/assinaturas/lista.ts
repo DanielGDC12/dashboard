@@ -6,7 +6,7 @@ import { slugify } from "@/lib/territorio/status";
 import type { Situacao } from "./area";
 import type { Filtros, FiltroStatus } from "./filtros";
 import type { Frequencia } from "./projecao";
-import type { ResumoSincronizacao } from "./sincronizar";
+import { estaParada, type ResumoSincronizacao } from "./sincronizar";
 
 /*
  * Aba Assinaturas: lê a cópia diária (public.assinatura, via vw_assinatura_area,
@@ -40,6 +40,8 @@ export type LinhaAssinatura = {
 
 export type Copia = {
   status: "OK" | "FALHA" | "EM_ANDAMENTO";
+  /** em andamento, mas sem gravar nada há mais de 10 min: a etapa foi cortada */
+  parada: boolean;
   iniciadaEm: string;
   finalizadaEm: string | null;
   erro: string | null;
@@ -135,7 +137,7 @@ export async function listarAssinaturas(f: Filtros): Promise<ListaAssinaturas> {
   const paraCopia = (s: { status: string; iniciada_em: string; finalizada_em: string | null; erro: string | null; resumo: unknown }): Copia => {
     const t = (s.resumo as Partial<ResumoSincronizacao> | null)?.totalVtex;
     const soma = t?.ACTIVE != null || t?.PAUSED != null ? (t?.ACTIVE ?? 0) + (t?.PAUSED ?? 0) : null;
-    return { status: s.status as Copia["status"], iniciadaEm: s.iniciada_em, finalizadaEm: s.finalizada_em, erro: s.erro, totalVtex: soma };
+    return { status: s.status as Copia["status"], parada: s.status === "EM_ANDAMENTO" && estaParada(s.resumo, s.iniciada_em), iniciadaEm: s.iniciada_em, finalizadaEm: s.finalizada_em, erro: s.erro, totalVtex: soma };
   };
   const hist = copias.data ?? [];
   const ok = hist.find((s) => s.status === "OK");

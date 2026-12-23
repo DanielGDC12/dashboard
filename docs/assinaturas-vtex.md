@@ -50,8 +50,13 @@ Vercel Cron 09:00 UTC (06:00 SP; no Hobby, em algum momento dessa hora)
   public.sincronizacao: uma linha por cópia; EM_ANDAMENTO até o fim; resumo jsonb com o cursor e as contagens
 ```
 
-- Uma cópia por vez: com uma EM_ANDAMENTO atualizada há menos de 10 min, outra não começa (409). Mais velha
-  que isso vira FALHA ("Interrompida").
+- Uma cópia por vez: com uma EM_ANDAMENTO atualizada há menos de 10 min, outra não começa (409). Parada há mais
+  que isso, a próxima chamada do cron retoma do cursor (até 12 h depois do início); mais velha vira FALHA
+  ("Interrompida") e a cópia recomeça.
+- Passagem de etapa (`src/lib/cron/chamar-rota.ts`): chama o domínio de produção (`VERCEL_PROJECT_PRODUCTION_URL`)
+  e só depois o endereço da requisição, sem seguir redirecionamento; só o 202 da rota conta como etapa iniciada.
+  De 21 a 23/12/2026 as 5 cópias pararam em 240 s: a chamada da etapa 2 recebia uma resposta de sucesso sem a rota rodar.
+- As leituras da VTEX param 30 s depois do prazo da etapa (`PrazoEsgotado`): o grupo de páginas é repetido na próxima.
 - Limites: `VTEX_SYNC_MAX_ETAPAS` (20), `VTEX_SYNC_MAX_PAGINAS` (4000 por status), `VTEX_SYNC_CONCORRENCIA` (3).
 - 404 para todas as assinaturas de um lote de conferência = rota/permissão errada: a cópia falha e nada é marcado.
 - A ordem da VTEX é instável, então a varredura pode pular algumas assinaturas. As que já estão no banco são

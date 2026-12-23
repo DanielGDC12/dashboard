@@ -1,5 +1,6 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { abrirSincronizacao, executarEtapa, marcarFalha } from "@/lib/assinaturas/sincronizar";
+import { chamarRotaCron } from "@/lib/cron/chamar-rota";
 import { sincronizarFeriados } from "@/lib/feriados/sincronizar-feriados";
 import { sincronizarPoliticas } from "@/lib/frete/sincronizar-politicas";
 
@@ -11,6 +12,7 @@ import { sincronizarPoliticas } from "@/lib/frete/sincronizar-politicas";
  *
  * Responde 202 na hora e roda uma etapa em segundo plano (after) por até
  * ETAPA_MS. Se a cópia não terminou, chama esta mesma rota com ?continuar=<id>.
+ * Se uma etapa for cortada no meio, rodar de novo retoma a cópia de onde parou.
  * Só com o CRON_SECRET: a Vercel manda "Authorization: Bearer <CRON_SECRET>".
  * Para rodar na mão: Vercel → Settings → Cron Jobs → Run, ou
  *   curl -H "Authorization: Bearer $CRON_SECRET" https://<painel>/api/cron/sincronizar-assinaturas
@@ -47,15 +49,12 @@ export async function GET(request: NextRequest) {
   const aberta = await abrirSincronizacao({ tipo: "AUTOMATICA", continuar: Number.isFinite(n) ? n : null });
   if (!aberta.ok) return NextResponse.json(aberta, { status: 409 });
 
-  const proxima = new URL(request.nextUrl.pathname, request.nextUrl.origin);
-  proxima.searchParams.set("continuar", String(aberta.id));
-
+  const { origin, pathname } = request.nextUrl;
   after(async () => {
     const etapa = await executarEtapa(aberta.id, comeco + ETAPA_MS);
     if (!etapa.continuar) return;
     try {
-      const res = await fetch(proxima, { headers: { authorization: `Bearer ${segredo}` }, cache: "no-store" });
-      if (!res.ok) await marcarFalha(aberta.id, `A próxima etapa não começou (HTTP ${res.status}).`);
+      await chamarRotaCron(origin, `${pathname}?continuar=${aberta.id}`);
     } catch (err) {
       await marcarFalha(aberta.id, `A próxima etapa não começou: ${(err as Error).message}`.slice(0, 500));
     }
