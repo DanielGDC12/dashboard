@@ -8,6 +8,7 @@ import { FREQUENCIA_LABEL } from "@/lib/assinaturas/projecao";
 import { fmt, formatCep, plural } from "@/lib/territorio/status";
 import { LacunaNote, PageHead, PillLink, SectionCard, pillClass } from "@/components/territorio/ui";
 import { Tabela } from "@/components/usuarios/ui";
+import { CarregandoTela } from "@/components/painel/carregando";
 import { ChipLink, DOT } from "@/components/publicacoes/ui";
 import { DiaEntrega, ProximaEntrega, RegiaoCell, SITUACAO, SituacaoTag, frequenciaLabel } from "@/components/assinaturas/ui";
 
@@ -280,13 +281,15 @@ async function Lista({ f }: { f: Filtros }) {
 
 function ListaSkeleton({ semFiltros }: { semFiltros?: boolean }) {
   return (
-    <div aria-busy="true" aria-label="Carregando assinaturas" className="flex flex-col gap-[22px]">
-      {!semFiltros && <div className="h-[132px] animate-pulse rounded-[10px] bg-fundo-bloco" />}
-      <div className="flex gap-2.5">
-        <div className="h-9 w-32 animate-pulse rounded-full bg-cinza" />
-        <div className="h-9 w-32 animate-pulse rounded-full bg-cinza" />
+    <CarregandoTela rotulo="Carregando assinaturas">
+      <div className="flex flex-col gap-[22px]">
+        {!semFiltros && <div className="h-[132px] animate-pulse rounded-[10px] bg-fundo-bloco" />}
+        <div className="flex gap-2.5">
+          <div className="h-9 w-32 animate-pulse rounded-full bg-cinza" />
+          <div className="h-9 w-32 animate-pulse rounded-full bg-cinza" />
+        </div>
+        <div className="h-[480px] animate-pulse rounded-[10px] bg-fundo-bloco" />
       </div>
-      <div className="h-[480px] animate-pulse rounded-[10px] bg-fundo-bloco" />
-    </div>
+    </CarregandoTela>
   );
 }

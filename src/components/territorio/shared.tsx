@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { CarregandoTela } from "@/components/painel/carregando";
 import type { BairroNode, CidadeNode, EstadoNode, Territorio } from "@/lib/territorio/data";
 import type { AreaStatus } from "@/lib/territorio/status";
 import type { EscopoBusca } from "@/app/(painel)/territorio/actions";
@@ -118,19 +119,21 @@ export function nivelBairro(c: CidadeNode, b: BairroNode): Nivel {
 export function TerritorioSkeleton() {
   const bloco = "rounded-[10px] bg-cinza/70 animate-pulse";
   return (
-    <div aria-busy aria-label="Carregando território" className="flex flex-col gap-[22px]">
-      <div className="flex gap-2">
-        <div className={`${bloco} h-[86px] w-[148px]`} />
-        <div className={`${bloco} h-[86px] w-[191px]`} />
+    <CarregandoTela rotulo="Carregando território">
+      <div className="flex flex-col gap-[22px]">
+        <div className="flex gap-2">
+          <div className={`${bloco} h-[86px] w-[148px]`} />
+          <div className={`${bloco} h-[86px] w-[191px]`} />
+        </div>
+        <div className={`${bloco} h-[70px] w-full max-w-[520px]`} />
+        <div className="grid grid-cols-1 gap-[14px] sm:grid-cols-2 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className={`${bloco} h-[144px]`} />
+          ))}
+        </div>
+        <div className={`${bloco} h-[480px]`} />
       </div>
-      <div className={`${bloco} h-[70px] w-full max-w-[520px]`} />
-      <div className="grid grid-cols-1 gap-[14px] sm:grid-cols-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className={`${bloco} h-[144px]`} />
-        ))}
-      </div>
-      <div className={`${bloco} h-[480px]`} />
-    </div>
+    </CarregandoTela>
   );
 }
 

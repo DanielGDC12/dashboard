@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/dal";
 import { pode } from "@/lib/auth/permissoes";
 import { getVersao, type FiltroVersao, type ItemView, type Versao } from "@/lib/publicacoes/data";
 import { fmt, formatCep, plural } from "@/lib/territorio/status";
+import { CarregandoTela } from "@/components/painel/carregando";
 import { EmBreveButton } from "@/components/territorio/ui";
 import {
   CheckPassoIcon,
@@ -28,7 +29,13 @@ export default function VersaoPage({ params, searchParams }: PageProps<"/publica
   return (
     <main className="flex w-full flex-col gap-[22px] px-5 pb-12 pt-6 lg:px-8 lg:pt-8">
       <VoltarLink href="/publicacoes">Voltar para publicações</VoltarLink>
-      <Suspense fallback={<div aria-busy className="h-[600px] animate-pulse rounded-[10px] bg-fundo-bloco" />}>
+      <Suspense
+        fallback={
+          <CarregandoTela rotulo="Carregando versão">
+            <div className="h-[600px] animate-pulse rounded-[10px] bg-fundo-bloco" />
+          </CarregandoTela>
+        }
+      >
         <Detalhe params={params} searchParams={searchParams} />
       </Suspense>
     </main>

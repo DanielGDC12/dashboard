@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth/dal";
 import { pode, type Papel, type Permissao } from "@/lib/auth/permissoes";
 import { listUsuarios } from "@/lib/usuarios/data";
 import { plural } from "@/lib/territorio/status";
+import { CarregandoTela } from "@/components/painel/carregando";
 import { PageHead, SectionCard } from "@/components/territorio/ui";
 import { AbasUsuarios } from "@/components/usuarios/abas";
 import { ConvidarUsuario, ReativarUsuario, UsuarioAcoes } from "@/components/usuarios/acoes";
@@ -177,12 +178,14 @@ function SimNao({ sim }: { sim: boolean }) {
 
 function UsuariosSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Carregando usuários" className="flex flex-col gap-[22px]">
-      <div className="border-b border-cinza pb-5">
-        <div className="h-10 w-48 animate-pulse rounded-[6px] bg-cinza" />
-        <div className="mt-3 h-5 w-96 max-w-full animate-pulse rounded-[6px] bg-cinza" />
+    <CarregandoTela rotulo="Carregando usuários">
+      <div className="flex flex-col gap-[22px]">
+        <div className="border-b border-cinza pb-5">
+          <div className="h-10 w-48 animate-pulse rounded-[6px] bg-cinza" />
+          <div className="mt-3 h-5 w-96 max-w-full animate-pulse rounded-[6px] bg-cinza" />
+        </div>
+        <div className="h-[320px] animate-pulse rounded-[10px] bg-fundo-bloco" />
       </div>
-      <div className="h-[320px] animate-pulse rounded-[10px] bg-fundo-bloco" />
-    </div>
+    </CarregandoTela>
   );
 }

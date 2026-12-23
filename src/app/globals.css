@@ -36,3 +36,67 @@ body {
 body {
   font-family: var(--font-sans);
 }
+
+/*
+ * Carregamento das telas (components/painel/carregando.tsx).
+ * O logo só entra depois de 0,4 s: tela rápida não pisca a animação.
+ */
+.carregando-tela {
+  animation: carregando-entra 0.25s ease-out 0.4s both;
+}
+
+.logo-letra,
+.logo-escrita {
+  animation: 2.8s cubic-bezier(0.45, 0, 0.25, 1) calc(0.4s + var(--logo-atraso, 0s)) infinite both;
+}
+
+.logo-letra {
+  animation-name: logo-enche;
+}
+
+.logo-escrita {
+  animation-name: logo-escreve;
+}
+
+@keyframes carregando-entra {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Enche de baixo para cima e esvazia no mesmo sentido. */
+@keyframes logo-enche {
+  0% {
+    clip-path: inset(100% 0 0 0);
+  }
+  22%,
+  62% {
+    clip-path: inset(0);
+  }
+  84%,
+  100% {
+    clip-path: inset(0 0 100% 0);
+  }
+}
+
+/* "em casa": da esquerda para a direita, como quem escreve. */
+@keyframes logo-escreve {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  22%,
+  62% {
+    clip-path: inset(0);
+  }
+  84%,
+  100% {
+    clip-path: inset(0 0 0 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-letra,
+  .logo-escrita {
+    animation: none;
+  }
+}

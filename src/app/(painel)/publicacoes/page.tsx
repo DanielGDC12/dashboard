@@ -5,6 +5,7 @@ import { pode, rotuloRevisao, type Papel } from "@/lib/auth/permissoes";
 import { listPublicacoes, type PublicacaoCard, type StatusPub } from "@/lib/publicacoes/data";
 import { fmt, plural, searchKey } from "@/lib/territorio/status";
 import { ROLE_LABEL } from "@/components/painel/header";
+import { CarregandoTela } from "@/components/painel/carregando";
 import { SearchIcon } from "@/components/territorio/icons";
 import { CadeadoIcon, InfoIcon } from "@/components/publicacoes/icons";
 import { BadgesVersao, ImpactoAssinaturasTag } from "@/components/publicacoes/status";
@@ -252,16 +253,18 @@ function VersaoCard({ c, user }: { c: PublicacaoCard; user: Papel }) {
 
 function HistoricoSkeleton() {
   return (
-    <div aria-busy className="flex animate-pulse flex-col gap-[22px]">
-      <div className="h-[81px] border-b border-cinza">
-        <div className="h-10 w-[240px] rounded bg-cinza" />
+    <CarregandoTela rotulo="Carregando publicações">
+      <div className="flex animate-pulse flex-col gap-[22px]">
+        <div className="h-[81px] border-b border-cinza">
+          <div className="h-10 w-[240px] rounded bg-cinza" />
+        </div>
+        <div className="h-10 w-full rounded-full bg-fundo-bloco" />
+        <div className="grid gap-[18px] md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="h-[350px] rounded-[10px] bg-fundo-bloco" />
+          ))}
+        </div>
       </div>
-      <div className="h-10 w-full rounded-full bg-fundo-bloco" />
-      <div className="grid gap-[18px] md:grid-cols-2 xl:grid-cols-3">
-        {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className="h-[350px] rounded-[10px] bg-fundo-bloco" />
-        ))}
-      </div>
-    </div>
+    </CarregandoTela>
   );
 }

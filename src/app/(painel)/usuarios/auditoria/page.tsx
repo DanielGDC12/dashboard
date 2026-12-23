@@ -4,6 +4,7 @@ import { getAuditoria, type LinhaAuditoria } from "@/lib/auditoria/data";
 import { GRUPOS, limparBusca, type GrupoAuditoria } from "@/lib/auditoria/eventos";
 import { SEM_PERMISSAO } from "@/lib/auth/permissoes";
 import { plural } from "@/lib/territorio/status";
+import { CarregandoTela } from "@/components/painel/carregando";
 import { ChipLink } from "@/components/publicacoes/ui";
 import { PageHead, PillLink, SectionCard, pillClass } from "@/components/territorio/ui";
 import { AbasUsuarios } from "@/components/usuarios/abas";
@@ -13,7 +14,13 @@ import { DataHora, Tabela } from "@/components/usuarios/ui";
 export default function AuditoriaPage({ searchParams }: PageProps<"/usuarios/auditoria">) {
   return (
     <main className="flex w-full flex-col gap-[22px] px-5 pb-12 pt-6 lg:px-8 lg:pt-8">
-      <Suspense fallback={<div aria-busy aria-label="Carregando auditoria" className="h-[480px] animate-pulse rounded-[10px] bg-fundo-bloco" />}>
+      <Suspense
+        fallback={
+          <CarregandoTela rotulo="Carregando auditoria">
+            <div className="h-[480px] animate-pulse rounded-[10px] bg-fundo-bloco" />
+          </CarregandoTela>
+        }
+      >
         <Conteudo searchParams={searchParams} />
       </Suspense>
     </main>

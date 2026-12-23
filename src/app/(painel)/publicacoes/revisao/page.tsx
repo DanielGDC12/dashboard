@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getRevisao, type FiltroAssinatura } from "@/lib/publicacoes/data";
 import { requireUser } from "@/lib/auth/dal";
 import { pode } from "@/lib/auth/permissoes";
+import { CarregandoTela } from "@/components/painel/carregando";
 import { ROLE_LABEL } from "@/components/painel/header";
 import { pillClass } from "@/components/territorio/ui";
 import { PublicarPainel } from "@/components/publicacoes/publicar-painel";
@@ -109,20 +110,22 @@ async function Revisao({ searchParams }: { searchParams: PageProps<"/publicacoes
 
 function RevisaoSkeleton() {
   return (
-    <div aria-busy className="flex animate-pulse flex-col gap-[22px]">
-      <div className="h-[59px] border-b border-cinza">
-        <div className="h-10 w-[320px] rounded bg-cinza" />
-      </div>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_407px]">
-        <div className="flex flex-col gap-[22px]">
-          <div className="h-[415px] rounded-[10px] bg-fundo-bloco" />
-          <div className="h-[434px] rounded-[10px] bg-fundo-bloco" />
+    <CarregandoTela rotulo="Carregando revisão">
+      <div className="flex animate-pulse flex-col gap-[22px]">
+        <div className="h-[59px] border-b border-cinza">
+          <div className="h-10 w-[320px] rounded bg-cinza" />
         </div>
-        <div className="flex flex-col gap-4">
-          <div className="h-[307px] rounded-[10px] bg-fundo-bloco" />
-          <div className="h-[534px] rounded-[10px] bg-fundo-bloco" />
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_407px]">
+          <div className="flex flex-col gap-[22px]">
+            <div className="h-[415px] rounded-[10px] bg-fundo-bloco" />
+            <div className="h-[434px] rounded-[10px] bg-fundo-bloco" />
+          </div>
+          <div className="flex flex-col gap-4">
+            <div className="h-[307px] rounded-[10px] bg-fundo-bloco" />
+            <div className="h-[534px] rounded-[10px] bg-fundo-bloco" />
+          </div>
         </div>
       </div>
-    </div>
+    </CarregandoTela>
   );
 }
