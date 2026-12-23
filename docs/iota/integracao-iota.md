@@ -33,8 +33,10 @@ A IOTA nos deixou definir valores e formatos; a especificação enviada a ela es
   das outras políticas ativas da mesma UF. `DESATIVAR` (ou área que fica INATIVO) remove de todas.
 - `faixas_cep` de `aplicacao_vtex` já vem sem exceções, sem ruas/bairros que têm item próprio na mesma
   publicação e, quando a área fica liberada, só com ruas liberadas. `cobertura` fica como informação.
-- A IOTA aplica na ordem de `seq` e parte linhas da VTEX quando remove o meio de uma faixa (as sobras
-  mantêm valor, prazo e peso).
+- `aplicacao_vtex` descreve só o **resultado esperado**. Como a IOTA chega a ele na VTEX é decisão dela:
+  a especificação não prescreve implementação (Daniel, 23/12/2026; o tópico "Como aplicar na VTEX" saiu).
+  O bloco fica no payload porque só o painel sabe o recorte final (exceções, itens de rua/bairro, linhas
+  repetidas por `seq`) e porque `IOTA_POLITICA_TESTE` funciona reescrevendo as referências dele.
 - 200 = recebido (`{ message, protocolo }`); resultado por callback (`X-Callback-Token`), por `item_id`.
 - `publicacao_origem_id = { id, tipo } | null`; `usuario_id` = uuid em texto; CEP 8 dígitos; dias `SEG`…`DOM`.
 - Idempotência por tentativa (`mtq-frete-{pub}-t{n}`): mesma chave não reaplica.
@@ -135,7 +137,7 @@ Exemplo gerado pelo código (dados fictícios): `exemplo-freight.json`.
 
 ## Em aberto
 
-- A IOTA confirmar que implementa o contrato v2 (callback, `SIMULACAO`, partir faixas).
+- A IOTA confirmar que implementa o contrato v2 (callback, `hash`, `409`, `SIMULACAO`) e o prazo.
 - Definir `IOTA_CALLBACK_URL` e `IOTA_CALLBACK_TOKEN` na Vercel e passar o token à IOTA.
 
 ## Pendente no painel (Fase 3)
