@@ -97,6 +97,12 @@ export function AgendaEntregas({ agenda, ufs, hoje }: { agenda: AgendaDia[]; ufs
                 </td>
               ))}
               <td className={TD}>
+                {d.feriado && (
+                  <span className="block font-semibold text-atencao-texto">
+                    Feriado: {d.feriado}
+                    {d.cortes.length || d.total ? "" : " (sem entrega)"}
+                  </span>
+                )}
                 {d.cortes.map((c) => (
                   <Corte key={`${c.data}${c.hora}`} c={c} hoje={hoje} comUf={ufs.length > 1 && c.ufs.length < ufs.length} />
                 ))}

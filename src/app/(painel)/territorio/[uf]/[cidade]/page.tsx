@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/dal";
 import { pode } from "@/lib/auth/permissoes";
-import { getCidade, getPoliticas, pico, topDias } from "@/lib/territorio/data";
+import { getCidade, getPoliticas, notaFeriados, pico, topDias } from "@/lib/territorio/data";
 import { AvisoPerfil, EstadoVazio } from "@/components/painel/estados";
 import { MapaIcon } from "@/components/publicacoes/icons";
 import { roleLabel } from "@/components/usuarios/ui";
@@ -170,7 +170,7 @@ async function Cidade({ params, searchParams }: { params: Params; searchParams: 
           ) : (
             <KpiNumber>0</KpiNumber>
           )}
-          <KpiNote>{p ? `pico na ${diaNome(p.dia)} · ${fmt(cidade.entregas.total)} na semana` : "nenhuma entrega prevista"}</KpiNote>
+          <KpiNote>{p ? `pico na ${diaNome(p.dia)} · ${fmt(cidade.entregas.total)} na semana${notaFeriados(r.t)}` : `nenhuma entrega prevista${notaFeriados(r.t)}`}</KpiNote>
         </KpiCard>
         <KpiDiaFora n={cidade.diaFora} />
       </KpiGrid>

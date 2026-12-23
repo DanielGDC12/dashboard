@@ -53,7 +53,7 @@ async function Brasil() {
   const comEntrega = estados.filter((e) => e.status !== "fechado");
   const fechados = estados.length - comEntrega.length;
   const cidadesAtendidas = estados.filter((e) => e.ativo).flatMap((e) => e.cidades.filter((c) => c.ativo));
-  const agenda = montarAgenda(t.proximos, politicas, agora);
+  const agenda = montarAgenda(t.proximos, politicas, agora, t.feriados);
   const entregas = t.proximos.reduce((s, d) => s + d.total, 0);
   const maiorDia = t.proximos.reduce((m, d) => (d.total > m.total ? d : m));
   const ufs = comEntrega.map((e) => e.sigla);
@@ -152,14 +152,14 @@ async function Brasil() {
           <KpiNumber>{fmt(entregas)}</KpiNumber>
           <KpiNote>{maiorDia.total ? `maior dia: ${dataCurta(maiorDia.data)} · ${fmt(maiorDia.total)}` : "nenhuma entrega prevista"}</KpiNote>
         </KpiCard>
-        <KpiProximoCorte corte={proximoCorte(politicas, agora)} hoje={agora.data} />
+        <KpiProximoCorte corte={proximoCorte(politicas, agora, t.feriados)} hoje={agora.data} />
       </KpiGrid>
 
       <div className="grid grid-cols-1 items-start gap-[22px] xl:grid-cols-[minmax(0,1fr)_330px]">
         <SectionCard
           id="entregas"
           title="Próximas entregas"
-          subtitle="Previsão pelas assinaturas ativas com rua no cadastro, sem contar feriados"
+          subtitle="Previsão pelas assinaturas ativas com rua no cadastro e pelos feriados da VTEX"
         >
           <AgendaEntregas agenda={agenda} ufs={ufs} hoje={agora.data} />
         </SectionCard>

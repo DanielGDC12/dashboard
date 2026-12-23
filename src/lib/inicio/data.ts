@@ -1,6 +1,9 @@
 import "server-only";
 import { requireUser } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
+import { getFeriados } from "@/lib/feriados/data";
+import { nacionaisForaDaVtex } from "@/lib/feriados/feriados";
+import { somarDias } from "@/lib/assinaturas/entregas";
 import type { Situacao } from "@/lib/assinaturas/area";
 import type { StatusPub } from "@/lib/publicacoes/data";
 
@@ -23,7 +26,18 @@ export type Atencao = {
   copiaEm: string | null;
   /** a tentativa mais recente falhou (depois da última boa) */
   copiaFalhou: { em: string; erro: string | null } | null;
+  feriados: {
+    /** já houve uma leitura boa dos feriados da VTEX */
+    lidos: boolean;
+    /** erro da leitura mais recente */
+    erro: string | null;
+    /** feriados nacionais dos próximos dias que a loja não tem no cadastro */
+    faltam: { data: string; nome: string }[];
+  };
 };
+
+/** Antecedência do aviso de feriado nacional sem cadastro na VTEX. */
+const DIAS_AVISO_FERIADO = 30;
 
 export async function getAtencao(): Promise<Atencao> {
   await requireUser();
@@ -59,20 +73,27 @@ export async function getAtencao(): Promise<Atencao> {
       .limit(1)
       .maybeSingle();
 
-  const [porSituacao, politicas, ok, falha] = await Promise.all([
+  const [porSituacao, politicas, ok, falha, cadastro] = await Promise.all([
     situacoes(),
     supabase.from("tabela_frete").select("nome, uf, aviso").eq("ativa", true).not("aviso", "is", null).order("uf").order("dia_semana"),
     copias("OK"),
     copias("FALHA"),
+    getFeriados(),
   ]);
   for (const r of [politicas, ok, falha]) if (r.error) throw new Error(`[inicio] ${r.error.message}`);
 
   const falhouDepois = falha.data && (!ok.data || falha.data.iniciada_em > ok.data.iniciada_em) ? falha.data : null;
+  const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
   return {
     situacoes: porSituacao,
     politicas: (politicas.data ?? []).map((p) => ({ nome: p.nome ?? "Política sem nome", uf: p.uf, aviso: p.aviso as string })),
     copiaEm: ok.data ? (ok.data.finalizada_em ?? ok.data.iniciada_em) : null,
     copiaFalhou: falhouDepois ? { em: falhouDepois.iniciada_em, erro: falhouDepois.erro } : null,
+    feriados: {
+      lidos: cadastro.lidoEm != null,
+      erro: cadastro.erro,
+      faltam: cadastro.lidoEm ? nacionaisForaDaVtex(cadastro.feriados, hoje, somarDias(hoje, DIAS_AVISO_FERIADO)) : [],
+    },
   };
 }
 

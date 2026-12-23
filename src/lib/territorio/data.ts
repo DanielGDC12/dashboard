@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth/dal";
 import { pct, slugify, statusFrom, type AreaStatus } from "./status";
 import { diaIso, entregasNoPeriodo, somarDias, type EntregaBase, type Janelas } from "@/lib/assinaturas/entregas";
+import { getFeriados } from "@/lib/feriados/data";
+import type { Feriados } from "@/lib/feriados/feriados";
 import type { EntregasDoDia } from "@/lib/inicio/agenda";
 import type { PoliticaArea } from "./frete";
 
@@ -92,6 +94,8 @@ export type Territorio = {
   semana: { inicio: string; fim: string };
   /** entregas previstas de hoje até daqui a 6 dias, por data e UF */
   proximos: EntregasDoDia[];
+  /** feriados cadastrados na VTEX: já considerados nas entregas previstas */
+  feriados: Feriados;
 };
 
 // ---------------------------------------------------------------------------
@@ -178,6 +182,7 @@ export type TerritorioRows = {
   regras: RegraRow[];
   assinaturas: AssinaturaRow[];
   politicas: PoliticaArea[];
+  feriados: Feriados;
 };
 
 /**
@@ -190,7 +195,7 @@ export const getTerritorio = cache(async (): Promise<Territorio> => {
   const semana = semanaAtual();
   const { hoje } = semana;
 
-  const [estados, cidades, zonas, bairros, regras, assinaturas, politicas] = await Promise.all([
+  const [estados, cidades, zonas, bairros, regras, assinaturas, politicas, { feriados }] = await Promise.all([
     fetchAll<EstadoRow>("estado", (a, b) =>
       supabase.from("estado").select("id, nome, sigla, status").order("nome").range(a, b),
     ),
@@ -219,22 +224,23 @@ export const getTerritorio = cache(async (): Promise<Territorio> => {
         .range(a, b),
     ),
     getPoliticas(),
+    getFeriados(),
   ]);
 
-  return montarTerritorio({ estados, cidades, zonas, bairros, regras, assinaturas, politicas }, semana);
+  return montarTerritorio({ estados, cidades, zonas, bairros, regras, assinaturas, politicas, feriados }, semana);
 });
 
 /** Agregação pura (sem I/O): linhas do banco → árvore Brasil › Estado › Cidade › Bairro › Rua. */
 export function montarTerritorio(rows: TerritorioRows, semana: { hoje: string; inicio: string; fim: string }): Territorio {
-  const { estados, cidades, zonas, bairros, regras, assinaturas, politicas } = rows;
+  const { estados, cidades, zonas, bairros, regras, assinaturas, politicas, feriados } = rows;
   const { hoje, inicio, fim } = semana;
 
   // ---- janelas de envio por UF (dia de entrega → dia da janela) e UF de cada bairro
   const janelasPorUf = new Map<string, Janelas>();
   for (const p of politicas) {
     if (!p.janelaDia) continue;
-    const j = janelasPorUf.get(p.uf) ?? new Map<number, number>();
-    j.set(p.dia, p.janelaDia);
+    const j = janelasPorUf.get(p.uf) ?? new Map();
+    j.set(p.dia, { dia: p.janelaDia, sabado: p.sabado, feriado: p.entregaFeriado });
     janelasPorUf.set(p.uf, j);
   }
   const siglaPorEstado = new Map(estados.map((e) => [e.id, e.sigla]));
@@ -251,7 +257,7 @@ export function montarTerritorio(rows: TerritorioRows, semana: { hoje: string; i
     const bairroId = a.rua?.bairro_id;
     if (bairroId == null) continue;
     const uf = ufPorBairro.get(bairroId);
-    for (const data of entregasNoPeriodo(a, inicio, ultimoDia, uf ? janelasPorUf.get(uf) : undefined)) {
+    for (const data of entregasNoPeriodo(a, inicio, ultimoDia, uf ? janelasPorUf.get(uf) : undefined, feriados)) {
       const prox = proximoPorData.get(data);
       if (prox && uf) {
         prox.total += 1;
@@ -413,6 +419,7 @@ export function montarTerritorio(rows: TerritorioRows, semana: { hoje: string; i
     },
     semana: { inicio, fim },
     proximos,
+    feriados,
   };
 }
 
@@ -485,7 +492,7 @@ export const getPoliticas = cache(async (): Promise<PoliticaArea[]> => {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("tabela_frete")
-    .select("uf, dia_semana, valor, prazo_dias, janela_dia, janela_fim")
+    .select("uf, dia_semana, valor, prazo_dias, janela_dia, janela_fim, sabado, entrega_feriado")
     .eq("ativa", true);
   if (error) throw new Error(`[territorio] tabela_frete: ${error.message}`);
   return (data ?? []).map((p) => ({
@@ -495,8 +502,16 @@ export const getPoliticas = cache(async (): Promise<PoliticaArea[]> => {
     prazo: p.prazo_dias == null ? null : Number(p.prazo_dias),
     janelaDia: p.janela_dia as number | null,
     janelaFim: p.janela_fim as string | null,
+    sabado: p.sabado as boolean,
+    entregaFeriado: p.entrega_feriado as boolean,
   }));
 });
+
+/** " · feriado em 25/12": os feriados da semana atual, para completar a nota de um KPI ("" sem feriado). */
+export function notaFeriados(t: Territorio) {
+  const dias = [...t.feriados.keys()].filter((d) => d >= t.semana.inicio && d <= t.semana.fim).sort();
+  return dias.length ? ` · feriado em ${dias.map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`).join(" e ")}` : "";
+}
 
 /** Dia de pico (1–7) e o total desse dia; null se não há entregas. */
 export function pico(e: Entregas) {

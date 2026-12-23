@@ -38,6 +38,7 @@ test("aplica janela, sábado e dia calculado", () => {
     nome: "Sábado RJ",
     ativa: true,
     sabado: true,
+    entrega_feriado: false,
     janela_dia: 4,
     janela_inicio: "08:00:00",
     janela_fim: "23:59:00",

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { getEstado, getPoliticas, pico, topDias } from "@/lib/territorio/data";
+import { getEstado, getPoliticas, notaFeriados, pico, topDias } from "@/lib/territorio/data";
 import { FreteCorte, KpiDiaFora } from "@/components/territorio/frete";
 import { diaCurto, diaNome, fmt, pct, plural } from "@/lib/territorio/status";
 import { AreaTable, FiltroChips, FiltroProvider, type Linha } from "@/components/territorio/filtro";
@@ -135,7 +135,7 @@ async function Estado({ params }: { params: PageProps<"/territorio/[uf]">["param
           ) : (
             <KpiNumber>0</KpiNumber>
           )}
-          <KpiNote>{p ? `pico na ${diaNome(p.dia)} · ${fmt(estado.entregas.total)} na semana` : "nenhuma entrega prevista"}</KpiNote>
+          <KpiNote>{p ? `pico na ${diaNome(p.dia)} · ${fmt(estado.entregas.total)} na semana${notaFeriados(r.t)}` : `nenhuma entrega prevista${notaFeriados(r.t)}`}</KpiNote>
         </KpiCard>
         <KpiDiaFora n={estado.diaFora} />
       </KpiGrid>

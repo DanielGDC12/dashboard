@@ -13,6 +13,10 @@ export type PoliticaArea = {
   prazo: number | null;
   janelaDia: number | null;
   janelaFim: string | null;
+  /** sábado conta como dia de entrega da política */
+  sabado?: boolean;
+  /** a política entrega em feriado (falso: o feriado adia a entrega) */
+  entregaFeriado?: boolean;
 };
 
 const CURTO = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];

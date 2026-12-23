@@ -24,7 +24,7 @@ export async function AtencaoLista() {
     console.error("[inicio] atencao", err);
     return <Aviso>Não foi possível ler os alertas agora. Recarregue a página para tentar de novo.</Aviso>;
   }
-  const vazio = !a.situacoes.length && !a.politicas.length && !a.copiaFalhou && a.copiaEm;
+  const vazio = !a.situacoes.length && !a.politicas.length && !a.copiaFalhou && a.copiaEm && a.feriados.lidos && !a.feriados.erro && !a.feriados.faltam.length;
 
   return (
     <>
@@ -35,6 +35,22 @@ export async function AtencaoLista() {
             <Texto titulo="A cópia das assinaturas falhou" detalhe={`${quando(a.copiaFalhou.em)} · ${a.copiaFalhou.erro ?? "sem detalhe"}`} />
           </li>
         )}
+        {(a.feriados.erro || !a.feriados.lidos) && (
+          <li className={ITEM}>
+            <Texto
+              titulo={a.feriados.lidos ? "A leitura dos feriados falhou" : "Feriados da VTEX ainda não lidos"}
+              detalhe={`${a.feriados.lidos ? "A previsão usa a última lista lida." : "A previsão ainda não considera feriados."}${a.feriados.erro ? ` ${a.feriados.erro}` : ""}`}
+            />
+          </li>
+        )}
+        {a.feriados.faltam.map((f) => (
+          <li key={f.data} className={ITEM}>
+            <Texto
+              titulo={`${f.data.slice(8, 10)}/${f.data.slice(5, 7)} (${f.nome}) não é feriado na VTEX`}
+              detalhe="Falta no cadastro de feriados da loja: ela pode prometer entrega nesse dia, e a previsão segue a loja."
+            />
+          </li>
+        ))}
         {a.situacoes.map((s) => (
           <li key={s.situacao} className="border-b border-[#EFEFEF] last:border-b-0">
             <Link

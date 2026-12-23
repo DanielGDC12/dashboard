@@ -43,3 +43,28 @@ test("agenda: corte com data, fechado ou aberto; dia sem política nem entrega s
   assert.deepEqual(a[1].cortes, [{ ufs: ["RJ"], data: "2026-12-24", hora: "23:59", fechado: false }]);
   assert.deepEqual(a[1].semPolitica, ["SP"]);
 });
+
+test("feriado: a data fica sem corte e a entrega adiada leva o corte dela", () => {
+  const politicas = [...POLITICAS.map((x) => ({ ...x, sabado: x.dia === 6 })), p("SP", 5, 3), p("RJ", 5, 3)];
+  const natal = new Map([["2026-12-25", "Natal"]]);
+  const vazio = (data: string): EntregasDoDia => ({ data, total: 0, porUf: {} });
+  const agora = { data: "2026-12-24", hora: "10:00" };
+  const a = montarAgenda(["2026-12-25", "2026-12-26", "2026-12-28", "2026-12-29"].map(vazio), politicas, agora, natal);
+  assert.deepEqual(a.map((d) => [d.data, d.feriado]), [
+    ["2026-12-25", "Natal"],
+    ["2026-12-26", null],
+    ["2026-12-28", null],
+    ["2026-12-29", null],
+  ]);
+  assert.deepEqual(a[0].cortes, []);
+  assert.deepEqual(a[1].cortes, []);
+  assert.deepEqual(a[2].cortes, [
+    { ufs: ["SP", "RJ"], data: "2026-12-23", hora: "23:59", fechado: true },
+    { ufs: ["RJ"], data: "2026-12-24", hora: "23:59", fechado: false },
+  ]);
+  assert.deepEqual(a[3].cortes, [{ ufs: ["SP", "RJ"], data: "2026-12-24", hora: "23:59", fechado: false }]);
+  assert.deepEqual(proximoCorte(politicas, agora, natal)?.entregas, [
+    { data: "2026-12-28", ufs: ["RJ"] },
+    { data: "2026-12-29", ufs: ["SP", "RJ"] },
+  ]);
+});

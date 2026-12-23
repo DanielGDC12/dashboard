@@ -21,7 +21,7 @@ export const politicaVtexSchema = z.object({
   isActive: z.boolean(),
   additionalTime: z.string().nullish(),
   weekendAndHolidays: z
-    .object({ saturday: z.boolean().nullish(), sunday: z.boolean().nullish() })
+    .object({ saturday: z.boolean().nullish(), sunday: z.boolean().nullish(), holiday: z.boolean().nullish() })
     .nullish(),
   shippingHoursSettings: z
     .object({
@@ -61,6 +61,7 @@ export type AtualizacaoPolitica = {
   janela_inicio?: string;
   janela_fim?: string;
   sabado?: boolean;
+  entrega_feriado?: boolean;
   dia_semana?: number;
   aviso: string | null;
 };
@@ -76,7 +77,7 @@ export function aplicarPolitica(linha: LinhaPolitica, politica: PoliticaVtex | u
   const avisos: string[] = [];
   const sabado = politica.weekendAndHolidays?.saturday === true;
   const domingo = politica.weekendAndHolidays?.sunday === true;
-  const out: AtualizacaoPolitica = { nome: politica.name ?? null, ativa: politica.isActive, sabado, aviso: null };
+  const out: AtualizacaoPolitica = { nome: politica.name ?? null, ativa: politica.isActive, sabado, entrega_feriado: politica.weekendAndHolidays?.holiday === true, aviso: null };
 
   const janelas = politica.shippingHoursSettings?.shippingHours ?? [];
   if (janelas.length === 1) {

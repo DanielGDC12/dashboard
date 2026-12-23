@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/dal";
 import { pode } from "@/lib/auth/permissoes";
-import { getBairro, getPoliticas, pico, topDias } from "@/lib/territorio/data";
+import { getBairro, getPoliticas, notaFeriados, pico, topDias } from "@/lib/territorio/data";
 import { AvisoPerfil, EstadoVazio } from "@/components/painel/estados";
 import { MapaIcon } from "@/components/publicacoes/icons";
 import { roleLabel } from "@/components/usuarios/ui";
@@ -191,7 +191,7 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
           ) : (
             <KpiNumber>0</KpiNumber>
           )}
-          <KpiNote>{p ? `pico na ${diaNome(p.dia)} · ${fmt(bairro.entregas.total)} na semana` : "nenhuma entrega prevista"}</KpiNote>
+          <KpiNote>{p ? `pico na ${diaNome(p.dia)} · ${fmt(bairro.entregas.total)} na semana${notaFeriados(r.t)}` : `nenhuma entrega prevista${notaFeriados(r.t)}`}</KpiNote>
         </KpiCard>
         <KpiCard label="Regra própria" tone="regra">
           <KpiNumber>{fmt(bairro.ruasPropria)}</KpiNumber>

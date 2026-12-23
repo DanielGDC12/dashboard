@@ -1,5 +1,6 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { abrirSincronizacao, executarEtapa, marcarFalha } from "@/lib/assinaturas/sincronizar";
+import { sincronizarFeriados } from "@/lib/feriados/sincronizar-feriados";
 import { sincronizarPoliticas } from "@/lib/frete/sincronizar-politicas";
 
 /*
@@ -33,6 +34,13 @@ export async function GET(request: NextRequest) {
         console.info("[politicas] sincronização", JSON.stringify(await sincronizarPoliticas()));
       } catch (err) {
         console.error("[politicas] sincronização", (err as Error).message.slice(0, 500));
+      }
+    });
+    after(async () => {
+      try {
+        console.info("[feriados] sincronização", JSON.stringify(await sincronizarFeriados()));
+      } catch (err) {
+        console.error("[feriados] sincronização", (err as Error).message.slice(0, 500));
       }
     });
   }
