@@ -34,7 +34,7 @@ export const totalDivergencias = (t: TotaisDivergencia) => t.semVtex + t.comVtex
  * A cópia das tabelas de frete já reflete a versão?
  *  - SEM_RESULTADO: a IOTA ainda não devolveu o resultado (nada mudou no cadastro);
  *  - VIGENCIA_FUTURA: os dias novos ainda não valem;
- *  - TABELAS_ANTIGAS: as tabelas foram importadas antes de a versão valer;
+ *  - TABELAS_ANTIGAS: a última leitura na VTEX (ou planilha) é de antes de a versão valer;
  *  - CONFERIDA: dá para confiar na comparação.
  */
 export type SituacaoConferencia = "SEM_RESULTADO" | "VIGENCIA_FUTURA" | "TABELAS_ANTIGAS" | "CONFERIDA";
@@ -46,7 +46,7 @@ export function situacaoConferencia(o: {
   vigencia: string | null;
   /** YYYY-MM-DD em São Paulo */
   hoje: string;
-  /** importação mais antiga entre as tabelas envolvidas (ISO) */
+  /** leitura da versão na VTEX ou importação das planilhas, o que for mais novo (ISO) */
   tabelasEm: string | null;
 }): SituacaoConferencia {
   if (!o.aplicadaEm) return "SEM_RESULTADO";

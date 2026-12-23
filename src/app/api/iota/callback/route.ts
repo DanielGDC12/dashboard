@@ -1,5 +1,6 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { dispararLeitura } from "@/lib/frete/disparar-leitura";
 import { vigenciaEfetiva } from "@/lib/iota/dados";
 import { callbackSchema, resultadoPorItem, resumoErros, tentativaDaChave, tokenConfere } from "@/lib/iota/callback";
 
@@ -11,6 +12,8 @@ import { callbackSchema, resultadoPorItem, resumoErros, tentativaDaChave, tokenC
  *  - REAL, tentativa atual: aplicar_resultado_publicacao leva os itens SUCESSO ao
  *    cadastro (status / regra_entrega com a vigência enviada), marca os ERRO e
  *    fecha a publicação em SUCESSO ou ERRO (parcial = ERRO, com "Corrigir e reenviar").
+ *    Depois da resposta, lê na VTEX os CEPs da versão para a conferência (se já valem;
+ *    senão, a rotina diária lê quando a vigência chegar).
  *  - SIMULACAO: só registra; a publicação volta para REVISAO (se não houver outra).
  *  - Callback de tentativa antiga: só registra.
  * Repetir o mesmo callback não reaplica nada (a função ignora itens já SUCESSO).
@@ -96,5 +99,10 @@ export async function POST(request: NextRequest) {
   if ((resultado as { status?: string } | null)?.status === "SUCESSO" && cb.concluido_em) {
     await supabase.from("publicacao").update({ publicado_em: cb.concluido_em }).eq("id", publicacaoId);
   }
+  const origem = request.nextUrl.origin;
+  after(async () => {
+    const r = await dispararLeitura(publicacaoId, origem);
+    if (!r.ok) console.info("[iota callback] leitura da VTEX", publicacaoId, r.motivo);
+  });
   return NextResponse.json({ message: "Resultado aplicado.", resultado });
 }

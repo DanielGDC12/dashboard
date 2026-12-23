@@ -1,10 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { z } from "zod";
 import { autorizar } from "@/lib/auth/dal";
 import { audit } from "@/lib/auth/audit";
 import { createClient } from "@/lib/supabase/server";
+import { dispararLeitura } from "@/lib/frete/disparar-leitura";
 import { enviarPublicacao, previsualizarEnvio, type EnvioResumo } from "@/lib/iota/publicar";
 import { definirVigencia, desfazerItem } from "@/lib/rascunho/data";
 
@@ -194,6 +196,21 @@ export async function descartarAction(publicacaoId: number): Promise<{ ok: true 
   await audit("publicacao_descartada", { email: user.email, userId: user.authId, metadata: { publicacaoId: id, itens: pub.total_itens } });
   revalidar(id);
   return { ok: true };
+}
+
+/** 07 · "Consultar a VTEX": lê os CEPs da versão nas políticas de envio (só leitura na VTEX). */
+export async function consultarVtexAction(publicacaoId: number): Promise<{ ok: true } | Falha> {
+  const auth = await autorizar("editar");
+  if (!auth.ok) return auth;
+  const id = Number(publicacaoId);
+  if (!Number.isInteger(id) || id <= 0) return { ok: false, erro: "Versão inválida." };
+  const h = await headers();
+  const host = h.get("host");
+  if (!host) return { ok: false, erro: "Não foi possível começar a consulta." };
+  const protocolo = h.get("x-forwarded-proto")?.split(",")[0] ?? (host.startsWith("localhost") ? "http" : "https");
+  const r = await dispararLeitura(id, `${protocolo}://${host}`);
+  revalidatePath(`/publicacoes/${id}`);
+  return r.ok ? { ok: true } : { ok: false, erro: r.motivo };
 }
 
 /** Payloads que seriam enviados, sem chamar o Iota.Hub. */

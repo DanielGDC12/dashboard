@@ -633,12 +633,20 @@ export type RuaDivergente = {
   divergencia: Divergencia;
 };
 
+export type LeituraVtex = {
+  /** PARADA: em andamento, mas sem sinal há mais de 10 minutos */
+  status: "EM_ANDAMENTO" | "PARADA" | "CONCLUIDA" | "FALHA" | "GRANDE_DEMAIS";
+  erro: string | null;
+};
+
 export type Conferencia = {
   situacao: SituacaoConferencia;
   /** ruas das áreas desta versão */
   total: number;
   totais: TotaisDivergencia;
   tabelasEm: string | null;
+  /** leitura dos CEPs da versão na VTEX; null = nunca pedida */
+  leitura: LeituraVtex | null;
   /** até 50 ruas; os totais contam todas */
   ruas: RuaDivergente[];
 };
@@ -650,6 +658,7 @@ type ConferenciaJson = {
   com_vtex: number;
   dias: number;
   tabelas_em: string | null;
+  leitura?: { status: Exclude<LeituraVtex["status"], "PARADA">; atualizada_em: string; erro: string | null } | null;
   ruas: {
     rua_id: number;
     logradouro: string;
@@ -663,6 +672,10 @@ type ConferenciaJson = {
     divergencia: Divergencia;
   }[];
 };
+
+/** Mesmo limite de leitura_vtex_abrir, que deixa recomeçar depois dele. */
+const leituraParada = (l: { status: string; atualizada_em: string }) =>
+  l.status === "EM_ANDAMENTO" && Date.now() - Date.parse(l.atualizada_em) > 10 * 60_000;
 
 /**
  * Compara os dias que valem hoje nas ruas da versão com a cópia das tabelas de
@@ -682,6 +695,7 @@ export async function getConferencia(v: Pick<Versao, "publicacao" | "aplicadaEm"
     total: c.total,
     totais: { semVtex: c.sem_vtex, comVtex: c.com_vtex, dias: c.dias },
     tabelasEm: c.tabelas_em,
+    leitura: c.leitura ? { status: leituraParada(c.leitura) ? "PARADA" : c.leitura.status, erro: c.leitura.erro } : null,
     ruas: c.ruas.map((r) => ({
       id: r.rua_id,
       logradouro: r.logradouro,

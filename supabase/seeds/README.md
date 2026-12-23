@@ -29,8 +29,13 @@ O script precisa de `NEXT_PUBLIC_SUPABASE_URL` e `SUPABASE_SECRET_KEY` (service 
 - `vw_faixa_vtex_sem_rua`: faixas das políticas ativas sem nenhuma rua do cadastro na mesma UF, como CEPs de grandes usuários ou faixas fora dos municípios carregados.
 - `vw_rua_sem_entrega_vtex`: ruas do cadastro cujo CEP não está em nenhuma política ativa da sua UF.
 
-## Reimportar as tabelas depois de uma publicação
-O detalhe da versão (`/publicacoes/[id]`) compara os dias do painel com a cópia das tabelas de frete. A cópia não se atualiza sozinha: até reimportar, o cartão "Conferência com a VTEX" avisa que as tabelas são anteriores à versão.
+## Conferência com a VTEX depois de uma publicação
+O detalhe da versão (`/publicacoes/[id]`) compara os dias do painel com a cópia das tabelas de frete. A API da VTEX não lista a tabela inteira, só responde CEP por CEP. Por isso, depois do resultado da IOTA, o painel consulta só os CEPs das áreas da versão e corrige a cópia neles (`src/lib/frete/leitura-publicacao.ts`, migration `20261223190000`). O cron `/api/cron/conferir-publicacoes` lê as versões que passaram a valer depois e tenta de novo as que falharam. A cópia só muda com a leitura completa.
+
+Teste da chave, só leitura: `node --env-file=.env scripts/frete/testar-leitura-vtex.ts`
+
+## Reimportar as tabelas inteiras
+Só é preciso para versões grandes demais para a consulta (o cartão avisa) ou para pegar mudanças feitas direto na VTEX fora das áreas publicadas.
 1. Exportar as 11 tabelas de frete da VTEX e substituir os `.xls` em `.dados/tabelas-frete/`, com os mesmos nomes.
 2. `python3 scripts/mapa/regioes-cep/tabelas_frete.py`
 3. SQL Editor: colar `supabase/seeds/tabelas_frete_vtex.sql`. No fim, ele recalcula o cruzamento CEP × política.

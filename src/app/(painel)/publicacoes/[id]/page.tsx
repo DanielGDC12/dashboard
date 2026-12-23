@@ -97,7 +97,7 @@ async function Detalhe({
           <Diferencas v={v} filtro={f} />
           {itensErro.length > 0 && <CepsComErro itens={itensErro} erro={v.erro} />}
           <Suspense fallback={<ConferenciaVtexCarregando />}>
-            <ConferenciaVtex v={v} />
+            <ConferenciaVtex v={v} podeConsultar={podeEditar} />
           </Suspense>
           <LogTecnico log={v.log} />
         </div>
