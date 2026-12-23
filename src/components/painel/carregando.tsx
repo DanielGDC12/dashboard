@@ -36,8 +36,9 @@ const atraso = (ordem: number) => ({ "--logo-atraso": `${(ordem * PASSO).toFixed
 
 export function LogoCarregando({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 220 52" aria-hidden className={className} fill="currentColor">
-      <g opacity="0.18">
+    <svg viewBox="0 0 220 52" aria-hidden className={className} fill="currentColor" overflow="visible">
+      {/* Base branca com contorno: o #005748 sozinho some no fundo escuro. */}
+      <g fill="#fff" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round">
         {[...LETRAS, ...EM_CASA].map((d, i) => (
           <path key={i} d={d} />
         ))}
@@ -52,17 +53,17 @@ export function LogoCarregando({ className }: { className?: string }) {
   );
 }
 
-/** Fallback de Suspense: mostra o esqueleto na hora e, se demorar, o logo por cima. */
+/**
+ * Fallback de Suspense: mostra o esqueleto na hora e, se demorar, uma camada escura
+ * na janela inteira com o logo. Não captura cliques: dá para ir a outra tela no menu.
+ */
 export function CarregandoTela({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return (
-    <div role="status" aria-busy="true" className="relative">
+    <div role="status" aria-busy="true">
       <span className="sr-only">{rotulo}</span>
       <div aria-hidden>{children}</div>
-      <div className="carregando-tela pointer-events-none absolute inset-0 bg-white/80">
-        {/* sticky: o logo fica no meio da janela mesmo quando o esqueleto é mais alto que ela. */}
-        <div className="sticky top-[45vh] flex justify-center">
-          <LogoCarregando className="w-[220px] text-verde lg:w-[280px]" />
-        </div>
+      <div className="carregando-tela pointer-events-none fixed inset-0 z-50 grid place-items-center bg-[#000]/60">
+        <LogoCarregando className="w-[220px] text-verde lg:w-[300px]" />
       </div>
     </div>
   );
