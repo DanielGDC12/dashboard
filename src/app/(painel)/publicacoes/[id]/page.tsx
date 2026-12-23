@@ -18,6 +18,7 @@ import {
   XPassoIcon,
 } from "@/components/publicacoes/icons";
 import { BadgesVersao } from "@/components/publicacoes/status";
+import { ConferenciaVtex, ConferenciaVtexCarregando } from "@/components/publicacoes/conferencia-vtex";
 import { CorrigirButton, ReprocessarButton } from "@/components/publicacoes/versao-acoes";
 import { Card, ChipLink, DOT, StatusBadge, Tag, VoltarLink, hora, listaDias, quando } from "@/components/publicacoes/ui";
 
@@ -94,6 +95,9 @@ async function Detalhe({
         <div className="flex min-w-0 flex-col gap-[22px]">
           <Diferencas v={v} filtro={f} />
           {itensErro.length > 0 && <CepsComErro itens={itensErro} erro={v.erro} />}
+          <Suspense fallback={<ConferenciaVtexCarregando />}>
+            <ConferenciaVtex v={v} />
+          </Suspense>
           <LogTecnico log={v.log} />
         </div>
 

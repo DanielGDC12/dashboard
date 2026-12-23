@@ -1,8 +1,9 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import type { BairroNode, CidadeNode, EstadoNode } from "@/lib/territorio/data";
+import { divergenciaVtex, type Divergencia } from "@/lib/territorio/comparacao";
 import type { AreaStatus } from "@/lib/territorio/status";
-import type { RotuloMapa, RuaMapa } from "@/components/territorio/mapa-territorio";
+import type { DivergenciasVtex, RotuloMapa, RuaMapa } from "@/components/territorio/mapa-territorio";
 import { pontoDoCep } from "./ceps";
 import { REGIOES, type RegiaoId } from "./config";
 import { centroBairro, limitesEm, municipioNoMapa, regiaoDoEstado, statusPorCep5, type LngLat, type Limites } from "./regioes";
@@ -23,34 +24,32 @@ export type VisaoMapa = {
   nivel: string;
   /** ruas no mapa (nível Bairro: todas; acima: só as que divergem da VTEX) */
   ruas: RuaMapa[];
-  /** Painel × VTEX nesta visão */
-  divergencias: { liberadasSemVtex: number; fechadasComVtex: number; semPosicao: number };
+  /** Painel × VTEX nesta visão; null = não deu para comparar */
+  divergencias: DivergenciasVtex | null;
 };
+
+const CHAVE_TOTAL: Record<Divergencia, keyof DivergenciasVtex> = { SEM_VTEX: "semVtex", COM_VTEX: "comVtex", DIAS: "dias" };
 
 /**
  * Ruas do bairro cruzadas com a VTEX (dias do CEP nas políticas ativas da UF).
- * Divergência = liberada no painel e fora das tabelas de frete da VTEX, ou
- * fechada no painel e com entrega na VTEX.
+ * Divergência = dias diferentes dos da VTEX, liberada no painel e fora das tabelas
+ * de frete, ou fechada no painel e com entrega na VTEX.
  */
 function ruasDoBairroNoMapa(bairro: BairroNode) {
   const ruas: RuaMapa[] = [];
-  const div = { liberadasSemVtex: 0, fechadasComVtex: 0, semPosicao: 0 };
+  const div: DivergenciasVtex = { semVtex: 0, comVtex: 0, dias: 0 };
   for (const r of bairro.ruas) {
-    const vtex = r.vtexDias.length > 0;
-    const divergente = r.liberada !== vtex;
-    if (divergente) {
-      if (r.liberada) div.liberadasSemVtex++;
-      else div.fechadasComVtex++;
-    }
+    const divergencia = divergenciaVtex(r);
+    if (divergencia) div[CHAVE_TOTAL[divergencia]]++;
     const ponto = r.ponto ?? pontoDoCep(r.cep);
-    if (!ponto) {
-      if (divergente) div.semPosicao++;
-      continue;
-    }
-    ruas.push({ id: r.id, nome: r.logradouro, cep: r.cep, liberada: r.liberada, vtex, divergente, ponto, href: `#rua-${r.id}` });
+    if (!ponto) continue;
+    ruas.push({ id: r.id, nome: r.logradouro, cep: r.cep, liberada: r.liberada, dias: r.dias, vtexDias: r.vtexDias, divergencia, ponto, href: `#rua-${r.id}` });
   }
   return { ruas, divergencias: div };
 }
+
+/** RPC territorio_divergencias_dias: totais de todas as ruas; `ruas` vem cortada no limite. */
+type DivergenciasJson = { sem_vtex: number; com_vtex: number; dias: number; ruas: DivergenciaRow[] };
 
 type DivergenciaRow = {
   rua_id: number;
@@ -58,7 +57,9 @@ type DivergenciaRow = {
   logradouro: string;
   cep: string;
   liberada: boolean;
-  vtex: boolean;
+  dias: number[];
+  vtex_dias: number[];
+  divergencia: Divergencia;
   latitude: number | string | null;
   longitude: number | string | null;
 };
@@ -70,26 +71,23 @@ async function cruzamentoCidades(cidades: CidadeNode[]) {
   const supabase = await createClient();
   const [cep5, divs] = await Promise.all([
     supabase.rpc("territorio_cep5", { p_cidade_ids: ids }).range(0, 9999),
-    supabase.rpc("territorio_divergencias", { p_cidade_ids: ids }).range(0, 4999),
+    supabase.rpc("territorio_divergencias_dias", { p_cidade_ids: ids }),
   ]);
   if (cep5.error) throw new Error(`[mapa] territorio_cep5: ${cep5.error.message}`);
-  if (divs.error) throw new Error(`[mapa] territorio_divergencias: ${divs.error.message}`);
+  // A comparação é um complemento do mapa: se falhar, o Território continua abrindo.
+  if (divs.error) console.error("[mapa] territorio_divergencias_dias", divs.error.message);
+  const div = divs.error ? null : (divs.data as DivergenciasJson);
 
   const statusCep5: Record<string, [number, number]> = {};
   for (const r of (cep5.data ?? []) as { cep5: string; liberadas: number; total: number }[]) statusCep5[r.cep5] = [r.liberadas, r.total];
 
   const ruas: RuaMapa[] = [];
-  const divergencias = { liberadasSemVtex: 0, fechadasComVtex: 0, semPosicao: 0 };
-  for (const r of (divs.data ?? []) as DivergenciaRow[]) {
-    if (r.liberada) divergencias.liberadasSemVtex++;
-    else divergencias.fechadasComVtex++;
+  const divergencias: DivergenciasVtex | null = div && { semVtex: div.sem_vtex, comVtex: div.com_vtex, dias: div.dias };
+  for (const r of div?.ruas ?? []) {
     const ponto: LngLat | null = r.latitude != null && r.longitude != null ? [Number(r.longitude), Number(r.latitude)] : pontoDoCep(r.cep);
-    if (!ponto) {
-      divergencias.semPosicao++;
-      continue;
-    }
+    if (!ponto) continue;
     const href = hrefBairro.get(r.bairro_id);
-    ruas.push({ id: r.rua_id, nome: r.logradouro, cep: r.cep, liberada: r.liberada, vtex: r.vtex, divergente: true, ponto, href: href ? `${href}#rua-${r.rua_id}` : "#" });
+    ruas.push({ id: r.rua_id, nome: r.logradouro, cep: r.cep, liberada: r.liberada, dias: r.dias, vtexDias: r.vtex_dias, divergencia: r.divergencia, ponto, href: href ? `${href}#rua-${r.rua_id}` : "#" });
   }
   return { statusCep5, ruas, divergencias };
 }

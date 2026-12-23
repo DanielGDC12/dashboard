@@ -20,6 +20,8 @@ import {
   type Nivel,
 } from "@/lib/iota/dados";
 import { alvoDoItem, diasAtuais, ruasDoAlvo } from "@/lib/iota/payload-frete";
+import { situacaoConferencia, type Divergencia, type SituacaoConferencia, type TotaisDivergencia } from "@/lib/territorio/comparacao";
+import { slugify } from "@/lib/territorio/status";
 
 /*
  * Camada de dados das Publicações (Figma 05 Revisão, 06 Histórico, 07 Versão).
@@ -482,7 +484,7 @@ export async function getVersao(id: number) {
   const [{ data: pub, error }, itensRes, enviosRes, anteriorRes] = await Promise.all([
     supabase
       .from("publicacao")
-      .select("id, autor_email, publicacao_origem_id, status, tipo, total_itens, criado_em, publicado_em")
+      .select("id, autor_email, publicacao_origem_id, status, tipo, total_itens, criado_em, publicado_em, aplicar_a_partir_de")
       .eq("id", id)
       .maybeSingle(),
     supabase
@@ -564,6 +566,8 @@ export async function getVersao(id: number) {
     autor: quem.get(pub.autor_email)!,
     publicadoPor: quem.get(publicadoPor)!,
     enviadaEm: primeiro?.enviado_em ?? null,
+    aplicadaEm: aplicadaEm(status, pub.publicado_em as string | null, envios, views.some((i) => i.statusItem === "SUCESSO")),
+    vigencia: pub.aplicar_a_partir_de as string | null,
     motivo: [...envios].reverse().find((e) => e.observacao)?.observacao ?? null,
     itens: views,
     regioes,
@@ -575,3 +579,93 @@ export async function getVersao(id: number) {
   };
 }
 export type Versao = NonNullable<Awaited<ReturnType<typeof getVersao>>>;
+
+/**
+ * Quando o resultado chegou ao cadastro. Publicada: publicado_em. Com erro, pode ter
+ * publicado em parte: vale o último retorno da IOTA, se algum item foi aplicado.
+ */
+function aplicadaEm(status: StatusPub, publicadoEm: string | null, envios: EnvioRow[], algumAplicado: boolean) {
+  if (status === "SUCESSO") return publicadoEm;
+  if (status !== "ERRO" || !algumAplicado) return null;
+  return envios.filter((e) => e.endpoint === "callback").at(-1)?.enviado_em ?? null;
+}
+
+// -----------------------------------------------------------------------------
+// 07 · Versão: conferência Painel × VTEX (Fase 4.2)
+// -----------------------------------------------------------------------------
+export type RuaDivergente = {
+  id: number;
+  logradouro: string;
+  cep: string;
+  cidade: string;
+  bairro: string;
+  href: string;
+  liberada: boolean;
+  dias: number[];
+  vtexDias: number[];
+  divergencia: Divergencia;
+};
+
+export type Conferencia = {
+  situacao: SituacaoConferencia;
+  /** ruas das áreas desta versão */
+  total: number;
+  totais: TotaisDivergencia;
+  tabelasEm: string | null;
+  /** até 50 ruas; os totais contam todas */
+  ruas: RuaDivergente[];
+};
+
+/** RPC publicacao_conferencia_vtex */
+type ConferenciaJson = {
+  total: number;
+  sem_vtex: number;
+  com_vtex: number;
+  dias: number;
+  tabelas_em: string | null;
+  ruas: {
+    rua_id: number;
+    logradouro: string;
+    cep: string;
+    uf: string;
+    cidade: string;
+    bairro: string;
+    liberada: boolean;
+    dias: number[];
+    vtex_dias: number[];
+    divergencia: Divergencia;
+  }[];
+};
+
+/**
+ * Compara os dias que valem hoje nas ruas da versão com a cópia das tabelas de
+ * frete da VTEX. null = não deu para conferir (o resto da tela não depende disto).
+ */
+export async function getConferencia(v: Pick<Versao, "publicacao" | "aplicadaEm" | "vigencia">): Promise<Conferencia | null> {
+  await requireUser();
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("publicacao_conferencia_vtex", { p_publicacao_id: v.publicacao.id });
+  if (error) {
+    console.error("[publicacoes] publicacao_conferencia_vtex", error.message);
+    return null;
+  }
+  const c = data as ConferenciaJson;
+  return {
+    situacao: situacaoConferencia({ aplicadaEm: v.aplicadaEm, vigencia: v.vigencia, hoje: hojeSP(), tabelasEm: c.tabelas_em }),
+    total: c.total,
+    totais: { semVtex: c.sem_vtex, comVtex: c.com_vtex, dias: c.dias },
+    tabelasEm: c.tabelas_em,
+    ruas: c.ruas.map((r) => ({
+      id: r.rua_id,
+      logradouro: r.logradouro,
+      cep: r.cep,
+      cidade: r.cidade,
+      bairro: r.bairro,
+      href: `/territorio/${r.uf.toLowerCase()}/${slugify(r.cidade)}/${slugify(r.bairro)}#rua-${r.rua_id}`,
+      liberada: r.liberada,
+      dias: r.dias,
+      vtexDias: r.vtex_dias,
+      divergencia: r.divergencia,
+    })),
+  };
+}

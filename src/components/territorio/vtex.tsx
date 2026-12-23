@@ -1,7 +1,10 @@
 /*
- * Painel × VTEX: selos de "tem entrega na VTEX" (CEP nas tabelas de frete exportadas).
+ * Painel × VTEX: selos de entrega na VTEX (CEP nas tabelas de frete exportadas).
  * Texto + ícone, não só cor.
  */
+import { DIVERGENCIA_TEXTO, divergenciaVtex } from "@/lib/territorio/comparacao";
+import { diaCurto } from "@/lib/territorio/status";
+
 /** Selo "Com/Sem entrega na VTEX" (texto + ícone, não só cor). */
 export function VtexTag({ entrega }: { entrega: boolean }) {
   return entrega ? (
@@ -15,24 +18,27 @@ export function VtexTag({ entrega }: { entrega: boolean }) {
   );
 }
 
-/** Célula da tabela de ruas: VTEX com/sem entrega; em amarelo quando diverge do painel. */
-export function VtexCelula({ vtex, liberada }: { vtex: boolean; liberada: boolean }) {
-  const diverge = vtex !== liberada;
+/**
+ * Célula da tabela de ruas: os dias de entrega do CEP na VTEX. Em amarelo quando
+ * não são os mesmos do painel.
+ */
+export function VtexCelula({ liberada, dias, vtexDias }: { liberada: boolean; dias: number[]; vtexDias: number[] }) {
+  const divergencia = divergenciaVtex({ liberada, dias, vtexDias });
+  const entrega = vtexDias.length > 0;
   return (
     <span
-      title={
-        diverge
-          ? liberada
-            ? "Liberada no painel, mas o CEP não está nas tabelas de frete da VTEX"
-            : "Fechada no painel, mas o CEP tem entrega na VTEX"
-          : undefined
-      }
+      title={divergencia ? DIVERGENCIA_TEXTO[divergencia] : undefined}
       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
-        diverge ? "bg-atencao-claro text-atencao-texto ring-1 ring-atencao" : vtex ? "bg-verde-claro text-verde" : "bg-cinza text-texto-secundario"
+        divergencia
+          ? "bg-atencao-claro text-atencao-texto ring-1 ring-atencao"
+          : entrega
+            ? "bg-verde-claro text-verde"
+            : "bg-cinza text-texto-secundario"
       }`}
     >
-      <span aria-hidden>{diverge ? "!" : vtex ? "✓" : "–"}</span>
-      {vtex ? "Com entrega" : "Sem entrega"}
+      <span aria-hidden>{divergencia ? "!" : entrega ? "✓" : "–"}</span>
+      {entrega ? vtexDias.map(diaCurto).join(", ") : "Sem entrega"}
+      {divergencia && <span className="sr-only">. {DIVERGENCIA_TEXTO[divergencia]}</span>}
     </span>
   );
 }

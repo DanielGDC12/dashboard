@@ -29,4 +29,12 @@ O script precisa de `NEXT_PUBLIC_SUPABASE_URL` e `SUPABASE_SECRET_KEY` (service 
 - `vw_faixa_vtex_sem_rua`: faixas das políticas ativas sem nenhuma rua do cadastro na mesma UF, como CEPs de grandes usuários ou faixas fora dos municípios carregados.
 - `vw_rua_sem_entrega_vtex`: ruas do cadastro cujo CEP não está em nenhuma política ativa da sua UF.
 
+## Reimportar as tabelas depois de uma publicação
+O detalhe da versão (`/publicacoes/[id]`) compara os dias do painel com a cópia das tabelas de frete. A cópia não se atualiza sozinha: até reimportar, o cartão "Conferência com a VTEX" avisa que as tabelas são anteriores à versão.
+1. Exportar as 11 tabelas de frete da VTEX e substituir os `.xls` em `.dados/tabelas-frete/`, com os mesmos nomes.
+2. `python3 scripts/mapa/regioes-cep/tabelas_frete.py`
+3. SQL Editor: colar `supabase/seeds/tabelas_frete_vtex.sql`. No fim, ele recalcula o cruzamento CEP × política.
+
+A comparação sai da view `vw_rua_painel_vtex` (migration `20261223150000`); a mesma regra está em `src/lib/territorio/comparacao.ts`.
+
 Convenção: `dia_semana` ISO (1 = segunda … 7 = domingo).

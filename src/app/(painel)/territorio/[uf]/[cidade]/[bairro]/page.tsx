@@ -90,7 +90,7 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
           {formatCep(rua.cep)}
         </span>,
         <StatusTag key="s" status={status} genero="f" />,
-        <VtexCelula key="v" vtex={rua.vtexDias.length > 0} liberada={rua.liberada} />,
+        <VtexCelula key="v" liberada={rua.liberada} dias={rua.dias} vtexDias={rua.vtexDias} />,
         <DayFlags key="d" dias={rua.dias} propria={rua.propria} compact apagado={!rua.liberada} />,
         <Num key="a" n={fmt(rua.assinantes)} muted={rua.assinantes === 0} />,
         rua.propria ? <PropriaTag key="x" /> : <span key="x" />,

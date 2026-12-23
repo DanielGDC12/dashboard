@@ -12,7 +12,8 @@ import type {
 import { MapaBase } from "@/components/mapa/mapa-base";
 import { REGIOES, type RegiaoId } from "@/lib/mapa/config";
 import { ANTES_DOS_ROTULOS, FONTE_TEXTO, FONTE_TEXTO_FORTE } from "@/lib/mapa/estilo";
-import { fmt, formatCep, statusLabel, type AreaStatus } from "@/lib/territorio/status";
+import { DIVERGENCIA_TEXTO, totalDivergencias, type Divergencia, type TotaisDivergencia } from "@/lib/territorio/comparacao";
+import { diaCurto, fmt, formatCep, statusLabel, type AreaStatus } from "@/lib/territorio/status";
 import { VtexTag } from "./vtex";
 import { matches, useFiltroAtual } from "./filtro";
 import { useMapaFoco } from "./mapa-foco";
@@ -27,7 +28,7 @@ import { useMapaFoco } from "./mapa-foco";
  *    (faixas das tabelas de frete exportadas da VTEX; vale a união das tabelas).
  *  · Rótulos das áreas do nível (cidades, bairros) com o % liberado; clique navega.
  *  · Ruas (CEP-8 do CNEFE): no Bairro todas; acima, só as que divergem da VTEX
- *    (liberada no painel sem entrega na VTEX, ou fechada no painel com entrega).
+ *    (dias diferentes, liberada sem entrega na VTEX, ou fechada com entrega).
  *  · CEP em foco (busca): o mapa voa até ele e mostra um cartão com a resposta da VTEX.
  */
 
@@ -36,13 +37,15 @@ export type RuaMapa = {
   nome: string;
   cep: string;
   liberada: boolean;
-  vtex: boolean;
-  divergente: boolean;
+  /** dias de entrega no painel (só valem se liberada) e na VTEX */
+  dias: number[];
+  vtexDias: number[];
+  divergencia: Divergencia | null;
   ponto: [number, number];
   href: string;
 };
 
-export type DivergenciasVtex = { liberadasSemVtex: number; fechadasComVtex: number; semPosicao: number };
+export type DivergenciasVtex = TotaisDivergencia;
 
 export type RotuloMapa = {
   chave: string;
@@ -53,6 +56,9 @@ export type RotuloMapa = {
   href: string;
   posicao: [number, number];
 };
+
+/** Dias no tooltip da rua: "Seg, Qua" ou o texto de quando não há entrega. */
+const textoDias = (dias: number[], vazio: string) => (dias.length ? dias.map(diaCurto).join(", ") : vazio);
 
 type Aba = "areas" | "vtex";
 
@@ -134,7 +140,7 @@ function MapaDaRegiao({
   /** "cidades", "bairros"… (para o aviso de áreas sem posição) */
   nivel: string;
   ruas?: RuaMapa[];
-  divergencias?: DivergenciasVtex;
+  divergencias?: DivergenciasVtex | null;
 }) {
   const router = useRouter();
   const filtro = useFiltroAtual();
@@ -142,7 +148,7 @@ function MapaDaRegiao({
   const [mapa, setMapa] = useState<MapLibreMap | null>(null);
   const [carregandoCep, setCarregandoCep] = useState(true);
   const [dica, setDica] = useState<Dica>(null);
-  const [ruaDica, setRuaDica] = useState<{ x: number; y: number; nome: string; cep: string; liberada: boolean; vtex: boolean } | null>(null);
+  const [ruaDica, setRuaDica] = useState<{ x: number; y: number; nome: string; cep: string; painel: string; vtex: string; divergencia: Divergencia | null } | null>(null);
   const hoverId = useRef<number | string | null>(null);
   const mapaFoco = useMapaFoco();
   const foco = mapaFoco?.foco ?? null;
@@ -389,7 +395,7 @@ function MapaDaRegiao({
       m.on("mouseenter", "ruas-ponto", (e) => {
         m.getCanvas().style.cursor = "pointer";
         const p = e.features?.[0]?.properties;
-        if (p) setRuaDica({ x: e.point.x, y: e.point.y, nome: String(p.nome), cep: String(p.cep), liberada: !!p.liberada, vtex: !!p.vtex });
+        if (p) setRuaDica({ x: e.point.x, y: e.point.y, nome: String(p.nome), cep: String(p.cep), painel: String(p.painel), vtex: String(p.vtex), divergencia: (p.divergencia || null) as Divergencia | null });
       });
       m.on("mouseleave", "ruas-ponto", () => {
         m.getCanvas().style.cursor = "";
@@ -423,7 +429,16 @@ function MapaDaRegiao({
       features: ruas.map((r) => ({
         type: "Feature",
         geometry: { type: "Point", coordinates: r.ponto },
-        properties: { nome: r.nome, cep: r.cep, liberada: r.liberada, vtex: r.vtex, divergente: r.divergente, href: r.href },
+        properties: {
+          nome: r.nome,
+          cep: r.cep,
+          liberada: r.liberada,
+          painel: r.liberada ? textoDias(r.dias, "liberada, sem dias") : "fechada",
+          vtex: textoDias(r.vtexDias, "sem entrega"),
+          divergente: r.divergencia !== null,
+          divergencia: r.divergencia ?? "",
+          href: r.href,
+        },
       })),
     });
   }, [mapa, rotulos, ruas]);
@@ -541,7 +556,7 @@ function MapaDaRegiao({
                 {pontoLegenda}
               </span>
             )}
-            {(ruas.length > 0 || (divergencias && divergencias.liberadasSemVtex + divergencias.fechadasComVtex > 0)) && (
+            {(ruas.length > 0 || (divergencias && totalDivergencias(divergencias) > 0)) && (
               <span className="flex items-center gap-1.5">
                 <span aria-hidden className="size-3 rounded-full border-[3px] bg-[#A8ADB0]" style={{ borderColor: COR_DIVERGENCIA }} />
                 Diverge da VTEX
@@ -550,12 +565,13 @@ function MapaDaRegiao({
             {divergencias && (
               <span className="w-full text-[11.5px] font-normal text-grafite">
                 Painel × VTEX:{" "}
-                {divergencias.liberadasSemVtex + divergencias.fechadasComVtex === 0 ? (
-                  "sem divergências nas ruas desta visão"
+                {totalDivergencias(divergencias) === 0 ? (
+                  "mesmos dias em todas as ruas desta visão"
                 ) : (
                   <>
-                    <strong>{fmt(divergencias.liberadasSemVtex)}</strong> liberadas sem entrega na VTEX ·{" "}
-                    <strong>{fmt(divergencias.fechadasComVtex)}</strong> fechadas com entrega na VTEX
+                    <strong>{fmt(divergencias.dias)}</strong> com dias diferentes ·{" "}
+                    <strong>{fmt(divergencias.semVtex)}</strong> liberadas sem entrega na VTEX ·{" "}
+                    <strong>{fmt(divergencias.comVtex)}</strong> fechadas com entrega na VTEX
                   </>
                 )}
               </span>
@@ -629,12 +645,11 @@ function MapaDaRegiao({
           <p className="font-semibold">{ruaDica.nome}</p>
           <p className="font-mono text-texto-secundario">{formatCep(ruaDica.cep)}</p>
           <p className="mt-1.5">
-            Painel: <strong>{ruaDica.liberada ? "liberada" : "fechada"}</strong> · VTEX:{" "}
-            <strong>{ruaDica.vtex ? "com entrega" : "sem entrega"}</strong>
+            Painel: <strong>{ruaDica.painel}</strong> · VTEX: <strong>{ruaDica.vtex}</strong>
           </p>
-          {ruaDica.liberada !== ruaDica.vtex && (
+          {ruaDica.divergencia && (
             <p className="mt-1 rounded-[4px] bg-atencao-claro px-2 py-1 text-[11.5px] text-atencao-texto">
-              {ruaDica.liberada ? "Liberada no painel, mas fora das tabelas da VTEX" : "Fechada no painel, mas com entrega na VTEX"}
+              {DIVERGENCIA_TEXTO[ruaDica.divergencia]}
             </p>
           )}
         </div>
