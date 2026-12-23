@@ -9,18 +9,21 @@ import {
   addProtocol,
   setWorkerUrl,
   type AddProtocolAction,
+  type VectorTileSource,
 } from "maplibre-gl";
 import { Protocol } from "pmtiles";
-import { MAPLIBRE_WORKER_URL, REGIOES, type RegiaoId } from "@/lib/mapa/config";
+import { AlertaIcon } from "@/components/publicacoes/icons";
+import { MAPA_PMTILES_URL, MAPLIBRE_WORKER_URL, REGIOES, type RegiaoId } from "@/lib/mapa/config";
 import { FONTE_BASE, estiloBase } from "@/lib/mapa/estilo";
 
 export type MapaBaseStatus = "carregando" | "ok" | "erro";
 
+const protocolo = new Protocol();
 let preparado = false;
 function prepararMapLibre() {
   if (preparado) return;
   setWorkerUrl(MAPLIBRE_WORKER_URL);
-  addProtocol("pmtiles", new Protocol().tile as unknown as AddProtocolAction);
+  addProtocol("pmtiles", protocolo.tile as unknown as AddProtocolAction);
   preparado = true;
 }
 
@@ -56,29 +59,46 @@ export function MapaBase({
   const mapa = useRef<MapLibreMap | null>(null);
   const statusCb = useRef(onStatus);
   const prontoCb = useRef(onPronto);
-  const [erro, setErro] = useState<string | null>(null);
+  /** "tentando": o aviso continua na tela até a nova tentativa dar certo ou falhar */
+  const [falha, setFalha] = useState<"parado" | "tentando" | null>(null);
+  /** muda só quando o mapa nem chegou a ser criado (navegador sem WebGL) */
+  const [criacao, setCriacao] = useState(0);
 
   useEffect(() => {
     statusCb.current = onStatus;
     prontoCb.current = onPronto;
   }, [onStatus, onPronto]);
 
-  // Cria o mapa uma vez
+  // Cria o mapa uma vez (de novo só se a criação falhou)
   useEffect(() => {
     if (!container.current) return;
     prepararMapLibre();
     statusCb.current?.("carregando");
 
-    const m = new MapLibreMap({
-      container: container.current,
-      style: estiloBase(regiao),
-      ...(limites ? { bounds: limites, fitBoundsOptions: { padding: 24 } } : { center: centro, zoom }),
-      minZoom: 7,
-      // mapa no meio de uma página longa: a rolagem rola a página; zoom com Ctrl/⌘ + rolagem
-      cooperativeGestures: true,
-      maxBounds: REGIOES[regiao].limites,
-      attributionControl: { compact: true },
-    });
+    const falhou = (msg: string) => {
+      setFalha("parado");
+      statusCb.current?.("erro", msg);
+    };
+
+    let m: MapLibreMap;
+    try {
+      m = new MapLibreMap({
+        container: container.current,
+        style: estiloBase(regiao),
+        ...(limites ? { bounds: limites, fitBoundsOptions: { padding: 24 } } : { center: centro, zoom }),
+        minZoom: 7,
+        // mapa no meio de uma página longa: a rolagem rola a página; zoom com Ctrl/⌘ + rolagem
+        cooperativeGestures: true,
+        maxBounds: REGIOES[regiao].limites,
+        attributionControl: { compact: true },
+      });
+    } catch (err) {
+      // Sem WebGL o MapLibre nem nasce: o aviso fica só no mapa, o resto da tela segue.
+      const msg = (err as Error).message;
+      console.warn("[mapa-base]", msg);
+      falhou(msg);
+      return;
+    }
     m.addControl(new NavigationControl({ showCompass: false }), "top-right");
     m.addControl(new ScaleControl({ unit: "metric" }), "bottom-right");
     m.on("load", () => {
@@ -92,16 +112,18 @@ export function MapaBase({
     m.on("sourcedata", (e) => {
       if (!carregou && e.sourceId === FONTE_BASE && e.isSourceLoaded) {
         carregou = true;
-        setErro(null);
+        setFalha(null);
         statusCb.current?.("ok");
       }
     });
     m.on("error", (e) => {
       const msg = e.error?.message ?? "erro desconhecido";
-      // Falha de rede/CORS no .pmtiles chega como erro do fetch
-      if (!carregou) {
-        setErro(msg);
-        statusCb.current?.("erro", msg);
+      // Falha de rede/CORS no .pmtiles chega como erro do fetch. Fonte de letra ou camada
+      // do painel que falhe não derruba o mapa: só a base conta.
+      if (!carregou && (e as { sourceId?: string }).sourceId === FONTE_BASE) {
+        // O pmtiles guarda a falha em cache: sem isto, toda nova tentativa repetiria o erro.
+        protocolo.tiles.delete(MAPA_PMTILES_URL[regiao]);
+        falhou(msg);
       }
       console.warn("[mapa-base]", msg);
     });
@@ -112,7 +134,16 @@ export function MapaBase({
       mapa.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- região e centro/zoom iniciais; mudanças vão pelo flyTo abaixo
-  }, []);
+  }, [criacao]);
+
+  function tentarDeNovo() {
+    setFalha("tentando");
+    statusCb.current?.("carregando");
+    const base = mapa.current?.getSource<VectorTileSource>(FONTE_BASE);
+    // Recarrega só a base: as camadas do painel e o enquadramento continuam no lugar.
+    if (base) base.setUrl(`pmtiles://${MAPA_PMTILES_URL[regiao]}`);
+    else setCriacao((n) => n + 1);
+  }
 
   // Troca de região (chave em texto: arrays novos a cada render não disparam o efeito)
   const alvo = JSON.stringify(limites ?? [centro, zoom]);
@@ -132,13 +163,22 @@ export function MapaBase({
           e, por não estar em @layer, vence as utilities do Tailwind */}
       <div ref={container} className="size-full" />
       {children}
-      {erro && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#F1EFEA]/90 p-6">
-          <p className="max-w-[460px] rounded-[8px] border border-erro bg-erro-claro px-4 py-3 text-[13px] leading-snug text-grafite">
-            <strong className="block text-erro">Não foi possível carregar o mapa base.</strong>
-            Verifique se o arquivo .pmtiles está acessível e com CORS liberado no servidor.
-            <span className="mt-1 block font-mono text-[11px] text-texto-secundario">{erro}</span>
-          </p>
+      {/* Figma "12 · Estados" › erro de mapa. z acima dos controles do MapLibre (z-index 2). */}
+      {falha && (
+        <div role="alert" className="absolute inset-0 z-[3] flex flex-col items-center justify-center bg-[#F1EFEA] p-6 text-center">
+          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-erro-claro text-erro">
+            <AlertaIcon className="size-5" />
+          </span>
+          <p className="mt-[9px] text-[15px] font-bold leading-[21.8px] text-grafite">Não foi possível carregar o mapa</p>
+          <p className="mt-[9px] text-[14px] leading-[20.3px] text-texto-secundario">A lista e a busca continuam funcionando.</p>
+          <button
+            type="button"
+            onClick={tentarDeNovo}
+            disabled={falha === "tentando"}
+            className="mt-2.5 inline-flex h-[34px] cursor-pointer items-center rounded-full border border-verde bg-white px-4 text-[14px] font-semibold leading-none text-verde transition hover:bg-verde-claro focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-verde disabled:cursor-wait disabled:opacity-60"
+          >
+            {falha === "tentando" ? "Tentando…" : "Tentar de novo"}
+          </button>
         </div>
       )}
     </div>
