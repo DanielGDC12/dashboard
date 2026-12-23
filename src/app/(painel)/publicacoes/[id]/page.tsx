@@ -6,6 +6,7 @@ import { pode } from "@/lib/auth/permissoes";
 import { getVersao, type FiltroVersao, type ItemView, type Versao } from "@/lib/publicacoes/data";
 import { fmt, formatCep, plural } from "@/lib/territorio/status";
 import { CarregandoTela } from "@/components/painel/carregando";
+import { EstadoVazio } from "@/components/painel/estados";
 import { EmBreveButton } from "@/components/territorio/ui";
 import {
   CheckPassoIcon,
@@ -168,7 +169,7 @@ function Diferencas({ v, filtro }: { v: Versao; filtro: FiltroVersao }) {
         {conta.erro > 0 && <ChipLink href={link("erro")} ativo={filtro === "erro"} label="Com erro" count={conta.erro} dot={DOT.erro} />}
       </div>
 
-      {!itens.length && <p className="mt-6 text-center text-[14px] text-texto-secundario">Nenhum item neste filtro.</p>}
+      {!itens.length && <EstadoVazio titulo="Nenhum item neste filtro" />}
 
       {cidades.map((cidade) => {
         const daCidade = itens.filter((i) => i.cidade === cidade);

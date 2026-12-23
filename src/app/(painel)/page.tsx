@@ -188,7 +188,7 @@ async function Brasil() {
             { label: "Dia fora", align: "right" },
           ]}
           linhas={linhasCidades}
-          vazio="Nenhuma cidade atendida."
+          vazio="Nenhuma cidade atendida"
         />
       </SectionCard>
 
@@ -214,7 +214,7 @@ async function Brasil() {
             { label: "Ações", align: "right", srOnly: true },
           ]}
           linhas={linhas}
-          vazio="Nenhum estado cadastrado."
+          vazio="Nenhum estado cadastrado"
         />
       </SectionCard>
 

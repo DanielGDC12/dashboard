@@ -2,13 +2,16 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { getAuditoria, type LinhaAuditoria } from "@/lib/auditoria/data";
 import { GRUPOS, limparBusca, type GrupoAuditoria } from "@/lib/auditoria/eventos";
+import { requireUser } from "@/lib/auth/dal";
 import { SEM_PERMISSAO } from "@/lib/auth/permissoes";
 import { plural } from "@/lib/territorio/status";
 import { CarregandoTela } from "@/components/painel/carregando";
+import { EstadoVazio, SemPermissao } from "@/components/painel/estados";
+import { CadeadoIcon } from "@/components/publicacoes/icons";
 import { ChipLink } from "@/components/publicacoes/ui";
 import { PageHead, PillLink, SectionCard, pillClass } from "@/components/territorio/ui";
 import { AbasUsuarios } from "@/components/usuarios/abas";
-import { DataHora, Tabela } from "@/components/usuarios/ui";
+import { DataHora, Tabela, roleLabel } from "@/components/usuarios/ui";
 
 /** Figma "10 · Usuários e auditoria" › Auditoria. Só administradores. */
 export default function AuditoriaPage({ searchParams }: PageProps<"/usuarios/auditoria">) {
@@ -45,19 +48,19 @@ async function Conteudo({ searchParams }: { searchParams: PageProps<"/usuarios/a
   const a = await getAuditoria({ grupo, busca: q, pagina });
 
   if (!a) {
+    const user = await requireUser();
     return (
-      <>
-        <PageHead title="Auditoria" description="Registro de acessos e alterações do painel" />
-        <section className="rounded-[10px] border border-borda bg-white px-6 py-10 text-center">
-          <p className="text-[18px] font-semibold text-grafite">Você não tem acesso à auditoria</p>
-          <p className="mt-1 text-[14px] leading-[20.3px] text-texto-secundario">{SEM_PERMISSAO.ver_auditoria}</p>
-          <div className="mt-5 flex justify-center">
-            <PillLink href="/usuarios" variant="neutro">
-              Ver usuários
-            </PillLink>
-          </div>
-        </section>
-      </>
+      <SemPermissao
+        tela="Auditoria"
+        perfil={roleLabel(user.role)}
+        titulo="Você não tem acesso à auditoria"
+        motivo={SEM_PERMISSAO.ver_auditoria}
+        acoes={
+          <PillLink href="/usuarios" variant="neutro">
+            Ver usuários
+          </PillLink>
+        }
+      />
     );
   }
 
@@ -107,7 +110,31 @@ async function Conteudo({ searchParams }: { searchParams: PageProps<"/usuarios/a
               </span>,
             ],
           }))}
-          vazio={grupo || q ? "Nenhum registro com esses filtros." : "Nada registrado ainda."}
+          vazio={
+            pagina > 1 && a.total > 0 ? (
+              <EstadoVazio
+                titulo="Nenhum registro nesta página"
+                acoes={
+                  <PillLink href={href(grupo, q)} variant="neutro">
+                    Ir para a primeira
+                  </PillLink>
+                }
+              />
+            ) : grupo || q ? (
+              <EstadoVazio
+                titulo="Nenhum registro com esses filtros"
+                acoes={
+                  <PillLink href="/usuarios/auditoria" variant="neutro">
+                    Limpar filtros
+                  </PillLink>
+                }
+              />
+            ) : (
+              <EstadoVazio icone={<CadeadoIcon className="size-7" />} titulo="Nada registrado ainda">
+                Acessos e alterações do painel aparecem aqui assim que acontecem.
+              </EstadoVazio>
+            )
+          }
         />
         {a.totalPaginas > 1 && (
           <nav aria-label="Páginas da auditoria" className="flex items-center justify-between gap-3 py-3 text-[14px] text-texto-secundario">

@@ -103,7 +103,7 @@ export function SectionCard({
   id?: string;
 }) {
   return (
-    <section id={id} aria-labelledby={id ? `${id}-titulo` : undefined} className="rounded-[10px] border border-borda bg-white px-5 pb-2.5 pt-5">
+    <section id={id} aria-labelledby={id ? `${id}-titulo` : undefined} className="scroll-mt-24 rounded-[10px] border border-borda bg-white px-5 pb-2.5 pt-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id={id ? `${id}-titulo` : undefined} className="text-[22px] font-bold leading-7 text-grafite">

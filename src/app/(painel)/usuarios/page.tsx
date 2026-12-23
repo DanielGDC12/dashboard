@@ -4,10 +4,11 @@ import { pode, type Papel, type Permissao } from "@/lib/auth/permissoes";
 import { listUsuarios } from "@/lib/usuarios/data";
 import { plural } from "@/lib/territorio/status";
 import { CarregandoTela } from "@/components/painel/carregando";
+import { AvisoPerfil } from "@/components/painel/estados";
 import { PageHead, SectionCard } from "@/components/territorio/ui";
 import { AbasUsuarios } from "@/components/usuarios/abas";
 import { ConvidarUsuario, ReativarUsuario, UsuarioAcoes } from "@/components/usuarios/acoes";
-import { DataHora, MfaStatus, RoleTag, Tabela, UsuarioCell } from "@/components/usuarios/ui";
+import { DataHora, MfaStatus, RoleTag, Tabela, UsuarioCell, roleLabel } from "@/components/usuarios/ui";
 
 /**
  * Figma "10 · Usuários e auditoria" (2868:3445) › Usuários. A auditoria fica em /usuarios/auditoria.
@@ -50,9 +51,10 @@ async function Usuarios() {
       {pode(me, "ver_auditoria") && <AbasUsuarios atual="usuarios" />}
 
       {!podeGerenciar && (
-        <p className="rounded-[10px] border-l-4 border-borda-forte bg-fundo-bloco px-4 py-2.5 text-[13px] leading-[18.9px] text-texto-secundario">
-          Você pode consultar quem tem acesso. Convidar, editar e remover usuários é só para administradores.
-        </p>
+        <AvisoPerfil>
+          Você está como <strong className="font-bold">{roleLabel(me.role)}</strong>: pode consultar quem tem acesso. Convidar, editar e remover
+          usuários é só para administradores.
+        </AvisoPerfil>
       )}
 
       <SectionCard id="com-acesso" title="Com acesso" subtitle="Quem pode entrar no Painel de Entregas">
@@ -92,7 +94,7 @@ async function Usuarios() {
               ],
             };
           })}
-          vazio="Ninguém com acesso ainda."
+          vazio="Ninguém com acesso ainda"
         />
       </SectionCard>
 
@@ -129,7 +131,7 @@ async function Usuarios() {
                   : []),
               ],
             }))}
-            vazio="Ninguém removido."
+            vazio="Ninguém removido"
           />
         </SectionCard>
       )}

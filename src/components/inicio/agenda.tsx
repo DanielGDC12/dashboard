@@ -1,6 +1,8 @@
 import type { AgendaDia, CorteDia, ProximoCorte } from "@/lib/inicio/agenda";
 import { fmt } from "@/lib/territorio/status";
 import { dataCurta } from "@/components/publicacoes/ui";
+import { EstadoVazio } from "@/components/painel/estados";
+import { CalendarioIcon } from "@/components/publicacoes/icons";
 import { KpiCard, KpiNote, KpiNumber } from "@/components/territorio/ui";
 
 /** "hoje" ou "qui, 24/12" */
@@ -45,7 +47,11 @@ const TD = "h-[52px] border-b border-[#EFEFEF] px-3 py-2 text-[14px] leading-[20
 /** Entregas previstas por data: total em barra, divisão por estado e corte. */
 export function AgendaEntregas({ agenda, ufs, hoje }: { agenda: AgendaDia[]; ufs: string[]; hoje: string }) {
   if (!agenda.length) {
-    return <p className="py-8 text-center text-[14px] text-texto-secundario">Nenhuma entrega prevista e nenhuma política de envio ativa.</p>;
+    return (
+      <EstadoVazio icone={<CalendarioIcon className="size-7" />} titulo="Nenhuma entrega prevista">
+        Também não há política de envio ativa na VTEX.
+      </EstadoVazio>
+    );
   }
   const maior = Math.max(1, ...agenda.map((d) => d.total));
   return (

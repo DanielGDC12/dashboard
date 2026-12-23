@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/dal";
 import { pode } from "@/lib/auth/permissoes";
 import { getBairro, getPoliticas, pico, topDias } from "@/lib/territorio/data";
+import { AvisoPerfil, EstadoVazio } from "@/components/painel/estados";
+import { MapaIcon } from "@/components/publicacoes/icons";
+import { roleLabel } from "@/components/usuarios/ui";
 import { FreteCorte } from "@/components/territorio/frete";
 import { diaCurto, diaNome, fmt, formatCep, pct, plural } from "@/lib/territorio/status";
 import { DayFlags } from "@/components/territorio/day-flags";
@@ -122,6 +125,13 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
         }
       />
 
+      {!podeEditar && (
+        <AvisoPerfil>
+          Você está como <strong className="font-bold">{roleLabel(user.role)}</strong>: pode consultar áreas, dias e assinantes, mas não editar
+          nem publicar.
+        </AvisoPerfil>
+      )}
+
       {editando && (
         <Suspense fallback={null}>
           <EdicaoBairro cidade={cidade} bairro={bairro} politicas={politicas} />
@@ -189,6 +199,34 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
         </KpiCard>
       </KpiGrid>
 
+      {fechado && bairro.ruasTotal > 0 && (
+        <EstadoVazio
+          moldura
+          nivelTitulo="h2"
+          icone={<MapaIcon className="size-7" />}
+          titulo={`${bairro.nome} ainda não tem ruas liberadas`}
+          acoes={
+            <>
+              <PillLink href="#ruas" variant="escuro-outline">
+                Ver ruas
+              </PillLink>
+              {podeEditar && (
+                <PillLink href={`${bairro.href}?editar=1`} variant="destaque">
+                  Editar área
+                </PillLink>
+              )}
+            </>
+          }
+        >
+          {bairro.ruasTotal === 1 ? "A única rua aparece" : `As ${fmt(bairro.ruasTotal)} ruas aparecem`} no mapa em tom apagado.{" "}
+          {!cidade.ativo
+            ? `Elas só recebem entrega depois que ${cidade.nome} for liberada.`
+            : podeEditar
+              ? "Libere o bairro inteiro ou escolha ruas na lista."
+              : "Quem libera ruas é a Gestão ou a Logística."}
+        </EstadoVazio>
+      )}
+
       <FiltroChips
         opcoes={chipOpcoes(
           bairro.ruas.map((r) => (r.liberada ? "liberado" : "fechado")),
@@ -240,7 +278,7 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
             { label: "Regra", srOnly: true },
           ]}
           linhas={linhas}
-          vazio="Nenhuma rua cadastrada neste bairro."
+          vazio="Nenhuma rua cadastrada neste bairro"
         />
       </SectionCard>
     </FiltroProvider>

@@ -2,6 +2,8 @@
 
 import { createContext, use, useState, type CSSProperties, type ReactNode } from "react";
 import type { AreaStatus } from "@/lib/territorio/status";
+import { EstadoVazio } from "@/components/painel/estados";
+import { pillClass } from "./ui";
 
 /*
  * Filtro "MOSTRAR" (chips) compartilhado entre mapa e tabela da mesma visão.
@@ -85,10 +87,24 @@ export type Linha = {
   celulas: ReactNode[];
 };
 
-/** Tabela com header em pílula #EEE (raio 17) e linhas de 59 px. */
+/** Tabela com header em pílula #EEE (raio 17) e linhas de 59 px. Sem linhas, o estado vazio entra no lugar. */
 export function AreaTable({ colunas, linhas, vazio }: { colunas: Coluna[]; linhas: Linha[]; vazio: string }) {
-  const { filtro } = useFiltro();
+  const { filtro, setFiltro } = useFiltro();
   const visiveis = linhas.filter((l) => matches(filtro, l.status, l.propria));
+
+  if (linhas.length === 0) return <EstadoVazio titulo={vazio} />;
+  if (visiveis.length === 0) {
+    return (
+      <EstadoVazio
+        titulo="Nada com esse filtro"
+        acoes={
+          <button type="button" onClick={() => setFiltro("todos")} className={pillClass("neutro")}>
+            Limpar filtro
+          </button>
+        }
+      />
+    );
+  }
 
   return (
     <div className="-mx-5 overflow-x-auto px-5">
@@ -123,13 +139,6 @@ export function AreaTable({ colunas, linhas, vazio }: { colunas: Coluna[]; linha
               ))}
             </tr>
           ))}
-          {visiveis.length === 0 && (
-            <tr>
-              <td colSpan={colunas.length} className="py-10 text-center text-[14px] text-texto-secundario">
-                {linhas.length === 0 ? vazio : "Nada com esse filtro."}
-              </td>
-            </tr>
-          )}
         </tbody>
       </table>
     </div>

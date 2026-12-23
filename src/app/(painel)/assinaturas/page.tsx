@@ -9,6 +9,8 @@ import { fmt, formatCep, plural } from "@/lib/territorio/status";
 import { LacunaNote, PageHead, PillLink, SectionCard, pillClass } from "@/components/territorio/ui";
 import { Tabela } from "@/components/usuarios/ui";
 import { CarregandoTela } from "@/components/painel/carregando";
+import { EstadoVazio } from "@/components/painel/estados";
+import { PessoasIcon } from "@/components/publicacoes/icons";
 import { ChipLink, DOT } from "@/components/publicacoes/ui";
 import { DiaEntrega, ProximaEntrega, RegiaoCell, SITUACAO, SituacaoTag, frequenciaLabel } from "@/components/assinaturas/ui";
 
@@ -252,11 +254,34 @@ async function Lista({ f }: { f: Filtros }) {
             ],
           }))}
           vazio={
-            f.pagina > 1 && total > 0
-              ? "Nenhuma assinatura nesta página."
-              : temFiltro(f)
-                ? "Nenhuma assinatura atende a todos esses filtros."
-                : "Nenhuma assinatura com esse status na cópia."
+            f.pagina > 1 && total > 0 ? (
+              <EstadoVazio
+                titulo="Nenhuma assinatura nesta página"
+                acoes={
+                  <PillLink href={hrefAssinaturas(f, { pagina: 1 })} variant="neutro">
+                    Ir para a primeira
+                  </PillLink>
+                }
+              />
+            ) : temFiltro(f) ? (
+              <EstadoVazio
+                titulo="Nenhuma assinatura atende a todos esses filtros"
+                acoes={
+                  <PillLink href={hrefAssinaturas(f, { plano: null, cepDe: null, cepAte: null, situacao: null })} variant="neutro">
+                    Limpar filtros
+                  </PillLink>
+                }
+              >
+                Os filtros se somam. Tire um deles ou aumente a faixa de CEP.
+              </EstadoVazio>
+            ) : (
+              <EstadoVazio
+                icone={<PessoasIcon className="size-7" />}
+                titulo={f.status === "PAUSADA" ? "Nenhuma assinatura pausada" : "Nenhuma assinatura ativa"}
+              >
+                {copia ? "A última cópia da VTEX não trouxe nenhuma." : "A lista aparece depois da primeira cópia da VTEX."}
+              </EstadoVazio>
+            )
           }
         />
 

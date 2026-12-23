@@ -3,9 +3,12 @@ import Link from "next/link";
 import { getRevisao, type FiltroAssinatura } from "@/lib/publicacoes/data";
 import { requireUser } from "@/lib/auth/dal";
 import { pode } from "@/lib/auth/permissoes";
+import { plural } from "@/lib/territorio/status";
 import { CarregandoTela } from "@/components/painel/carregando";
+import { AvisoPerfil, EstadoVazio } from "@/components/painel/estados";
+import { PublicarIcon } from "@/components/publicacoes/icons";
 import { ROLE_LABEL } from "@/components/painel/header";
-import { pillClass } from "@/components/territorio/ui";
+import { PillLink } from "@/components/territorio/ui";
 import { PublicarPainel } from "@/components/publicacoes/publicar-painel";
 import { AlteracoesPendentes, AssinaturasImpactadas, EntregasPorDia, ImpactoAssinantes, RevisaoSomenteConsulta } from "@/components/publicacoes/revisao";
 import { Tag, VoltarLink, haQuanto } from "@/components/publicacoes/ui";
@@ -40,22 +43,28 @@ async function Revisao({ searchParams }: { searchParams: PageProps<"/publicacoes
         <div className="border-b border-cinza pb-5">
           <h1 className="text-[32px] font-bold leading-10 tracking-[-0.3px] text-grafite">Revisão e publicação</h1>
         </div>
-        <section className="rounded-[10px] border border-borda bg-white px-6 py-10 text-center">
-          <p className="text-[18px] font-semibold text-grafite">Nenhuma versão em revisão</p>
-          <p className="mx-auto mt-1 max-w-[520px] text-[14px] leading-[20.3px] text-texto-secundario">
-            {r.rascunhosSoltos > 0
-              ? `Há ${r.rascunhosSoltos} edições em rascunho no território que ainda não viraram uma versão.`
-              : "Edite áreas e dias no território: as mudanças viram um rascunho que aparece aqui para revisar e publicar."}
-          </p>
-          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-            <Link href="/" className={pillClass("destaque")}>
-              Ir para o território
-            </Link>
-            <Link href="/publicacoes" className={pillClass("neutro")}>
-              Ver publicações
-            </Link>
-          </div>
-        </section>
+        <EstadoVazio
+          moldura
+          nivelTitulo="h2"
+          icone={<PublicarIcon className="size-7" />}
+          titulo="Nenhuma versão em revisão"
+          acoes={
+            <>
+              <PillLink href="/publicacoes" variant="neutro">
+                Ver publicações
+              </PillLink>
+              <PillLink href="/" variant="destaque">
+                Ir para o território
+              </PillLink>
+            </>
+          }
+        >
+          {r.rascunhosSoltos > 0
+            ? `Há ${plural(r.rascunhosSoltos, "edição", "edições")} em rascunho no território que ainda não ${r.rascunhosSoltos === 1 ? "virou" : "viraram"} uma versão.`
+            : podeEditar
+              ? "Edite áreas e dias no território: as mudanças viram um rascunho, que aparece aqui."
+              : "Quando a Gestão ou a Logística mudar uma área, o rascunho aparece aqui para consulta."}
+        </EstadoVazio>
       </>
     );
   }
@@ -79,6 +88,13 @@ async function Revisao({ searchParams }: { searchParams: PageProps<"/publicacoes
           {r.cidades.length ? ` · ${r.cidades.join(", ")}` : ""}
         </p>
       </div>
+
+      {!podeEditar && (
+        <AvisoPerfil>
+          Você está como <strong className="font-bold">{ROLE_LABEL[user.role]}</strong>: pode consultar o rascunho e o impacto, mas não editar nem
+          publicar.
+        </AvisoPerfil>
+      )}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,407px)]">
         <div className="flex min-w-0 flex-col gap-[22px]">

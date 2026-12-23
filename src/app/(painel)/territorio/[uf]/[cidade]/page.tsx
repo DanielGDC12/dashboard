@@ -1,6 +1,10 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth/dal";
+import { pode } from "@/lib/auth/permissoes";
 import { getCidade, getPoliticas, pico, topDias } from "@/lib/territorio/data";
+import { EstadoVazio } from "@/components/painel/estados";
+import { MapaIcon } from "@/components/publicacoes/icons";
 import { FreteCorte, KpiDiaFora } from "@/components/territorio/frete";
 import { diaCurto, diaNome, fmt, pct, plural } from "@/lib/territorio/status";
 import { DayFlags } from "@/components/territorio/day-flags";
@@ -55,7 +59,7 @@ export default function TerritorioCidadePage({ params }: PageProps<"/territorio/
 
 async function Cidade({ params }: { params: Params }) {
   const { uf, cidade: slug } = await params;
-  const [r, politicas] = await Promise.all([getCidade(uf, slug), getPoliticas()]);
+  const [user, r, politicas] = await Promise.all([requireUser(), getCidade(uf, slug), getPoliticas()]);
   if (!r) notFound();
   const { t, estado, cidade } = r;
 
@@ -148,6 +152,27 @@ async function Cidade({ params }: { params: Params }) {
         <KpiDiaFora n={cidade.diaFora} />
       </KpiGrid>
 
+      {cidade.status === "fechado" && cidade.ruasTotal > 0 && (
+        <EstadoVazio
+          moldura
+          nivelTitulo="h2"
+          icone={<MapaIcon className="size-7" />}
+          titulo={`${cidade.nome} ainda não tem ruas liberadas`}
+          acoes={
+            <PillLink href="#bairros" variant="escuro-outline">
+              Ver bairros
+            </PillLink>
+          }
+        >
+          {cidade.ruasTotal === 1 ? "A única rua aparece" : `As ${fmt(cidade.ruasTotal)} ruas aparecem`} no mapa em tom apagado.{" "}
+          {!cidade.ativo
+            ? "Elas só recebem entrega depois que a cidade for liberada."
+            : pode(user, "editar")
+              ? "Abra um bairro para liberar ele inteiro ou só algumas ruas."
+              : "Quem libera ruas é a Gestão ou a Logística."}
+        </EstadoVazio>
+      )}
+
       <FiltroChips
         opcoes={chipOpcoes(
           cidade.bairros.map((b) => b.status),
@@ -191,7 +216,7 @@ async function Cidade({ params }: { params: Params }) {
             { label: "Ações", align: "right", srOnly: true },
           ]}
           linhas={linhas}
-          vazio={`Nenhum bairro cadastrado em ${cidade.nome}.`}
+          vazio={`Nenhum bairro cadastrado em ${cidade.nome}`}
         />
       </SectionCard>
     </FiltroProvider>

@@ -6,8 +6,10 @@ import { listPublicacoes, type PublicacaoCard, type StatusPub } from "@/lib/publ
 import { fmt, plural, searchKey } from "@/lib/territorio/status";
 import { ROLE_LABEL } from "@/components/painel/header";
 import { CarregandoTela } from "@/components/painel/carregando";
+import { EstadoVazio } from "@/components/painel/estados";
+import { PillLink } from "@/components/territorio/ui";
 import { SearchIcon } from "@/components/territorio/icons";
-import { CadeadoIcon, InfoIcon } from "@/components/publicacoes/icons";
+import { CadeadoIcon, InfoIcon, PublicarIcon } from "@/components/publicacoes/icons";
 import { BadgesVersao, ImpactoAssinaturasTag } from "@/components/publicacoes/status";
 import { Card, ChipLink, DOT, StatusPubBadge, Tag, quando } from "@/components/publicacoes/ui";
 import type { UserRole } from "@/lib/auth/whitelist";
@@ -120,10 +122,33 @@ async function Historico({ searchParams }: { searchParams: PageProps<"/publicaco
             <VersaoCard key={c.id} c={c} user={user} />
           ))}
         </div>
+      ) : cards.length ? (
+        <EstadoVazio
+          moldura
+          nivelTitulo="h2"
+          titulo="Nenhuma versão com esses filtros"
+          acoes={
+            <PillLink href="/publicacoes" variant="neutro">
+              Limpar filtros
+            </PillLink>
+          }
+        />
       ) : (
-        <p className="rounded-[10px] border border-borda bg-white px-6 py-10 text-center text-[14px] text-texto-secundario">
-          {cards.length ? "Nenhuma versão encontrada com esses filtros." : "Nenhuma versão publicada ainda."}
-        </p>
+        <EstadoVazio
+          moldura
+          nivelTitulo="h2"
+          icone={<PublicarIcon className="size-7" />}
+          titulo="Nenhuma versão criada ainda"
+          acoes={
+            <PillLink href="/" variant="destaque">
+              Ir para o território
+            </PillLink>
+          }
+        >
+          {pode(user, "editar")
+            ? "Edite os dias ou as ruas de um bairro: a mudança vira um rascunho, que aparece aqui."
+            : "Quando a Gestão ou a Logística mudar uma área, a versão aparece aqui."}
+        </EstadoVazio>
       )}
 
       <p className="flex items-start gap-2.5 rounded-[6px] border border-[#E0E0E0] bg-fundo-bloco px-4 py-[14px] text-[14px] leading-[20.3px] text-grafite">
@@ -134,7 +159,8 @@ async function Historico({ searchParams }: { searchParams: PageProps<"/publicaco
       </p>
 
       <Card id="trilha" titulo="Trilha de alterações · imutável" icone={<CadeadoIcon />}>
-        <div className="-mx-6 overflow-x-auto px-6">
+        {!trilha.length && <EstadoVazio icone={<CadeadoIcon className="size-7" />} titulo="Nada registrado ainda" />}
+        <div className="-mx-6 overflow-x-auto px-6" hidden={!trilha.length}>
           <table className="w-full min-w-[720px] border-separate border-spacing-0 text-left">
             <thead>
               <tr>
@@ -163,13 +189,6 @@ async function Historico({ searchParams }: { searchParams: PageProps<"/publicaco
                   </td>
                 </tr>
               ))}
-              {!trilha.length && (
-                <tr>
-                  <td colSpan={4} className="py-8 text-center text-[14px] text-texto-secundario">
-                    Nada registrado ainda.
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>

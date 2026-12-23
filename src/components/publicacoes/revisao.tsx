@@ -26,7 +26,7 @@ export function RevisaoSomenteConsulta({ vigencia }: { vigencia: string }) {
         Este rascunho ainda não foi publicado. Data prevista para passar a valer: <strong className="font-bold">{dataCurta(vigencia)}</strong>.
       </p>
       <p className="mt-2 text-[14px] leading-[20.3px] text-texto-secundario">
-        Seu perfil não edita nem publica. Para mudar algo, fale com a Gestão ou a Logística.
+        Para mudar algo, fale com a Gestão ou a Logística.
       </p>
     </Card>
   );

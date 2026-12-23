@@ -191,7 +191,7 @@ async function Estado({ params }: { params: PageProps<"/territorio/[uf]">["param
             { label: "Ações", align: "right", srOnly: true },
           ]}
           linhas={linhas}
-          vazio={`Nenhuma cidade cadastrada em ${estado.nome}.`}
+          vazio={`Nenhuma cidade cadastrada em ${estado.nome}`}
         />
       </SectionCard>
     </FiltroProvider>

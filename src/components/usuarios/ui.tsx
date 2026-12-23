@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { UserRole } from "@/lib/auth/whitelist";
+import { EstadoVazio } from "@/components/painel/estados";
 
 /* Peças da tela "10 · Usuários e auditoria" (sem estado: servem a server e client). */
 
@@ -101,7 +102,10 @@ export function UsuarioCell({
 
 export type Coluna = { label: string; align?: "left" | "right"; srOnly?: boolean };
 
-/** Tabela no padrão do painel: header em pílula #EEE e linhas com divisória. */
+/**
+ * Tabela no padrão do painel: header em pílula #EEE e linhas com divisória.
+ * Sem linhas, mostra `vazio` no lugar dela (texto = só o título do estado vazio).
+ */
 export function Tabela({
   colunas,
   linhas,
@@ -109,8 +113,10 @@ export function Tabela({
 }: {
   colunas: Coluna[];
   linhas: { key: string; celulas: ReactNode[] }[];
-  vazio: string;
+  vazio: ReactNode;
 }) {
+  if (linhas.length === 0) return typeof vazio === "string" ? <EstadoVazio titulo={vazio} /> : vazio;
+
   return (
     <div className="-mx-5 overflow-x-auto px-5">
       <table className="w-full min-w-[760px] border-separate border-spacing-0 text-left">
@@ -144,13 +150,6 @@ export function Tabela({
               ))}
             </tr>
           ))}
-          {linhas.length === 0 && (
-            <tr>
-              <td colSpan={colunas.length} className="py-10 text-center text-[14px] text-texto-secundario">
-                {vazio}
-              </td>
-            </tr>
-          )}
         </tbody>
       </table>
     </div>
