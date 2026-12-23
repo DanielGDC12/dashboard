@@ -18,6 +18,20 @@ export function ImpactoTag({ impacto }: { impacto: ItemView["impacto"] }) {
   return tags.length ? <span className="flex flex-wrap justify-end gap-1.5">{tags}</span> : <Tag tom="outline">Sem impacto</Tag>;
 }
 
+/** No lugar do painel de publicação, para quem só consulta (Atendimento). */
+export function RevisaoSomenteConsulta({ vigencia }: { vigencia: string }) {
+  return (
+    <Card id="somente-consulta" titulo="Somente consulta">
+      <p className="text-[14px] leading-[20.3px] text-grafite">
+        Este rascunho ainda não foi publicado. Data prevista para passar a valer: <strong className="font-bold">{dataCurta(vigencia)}</strong>.
+      </p>
+      <p className="mt-2 text-[14px] leading-[20.3px] text-texto-secundario">
+        Seu perfil não edita nem publica. Para mudar algo, fale com a Gestão ou a Logística.
+      </p>
+    </Card>
+  );
+}
+
 /** Linha "Dias: ~~Ter~~ → Qui" ou "Área: ~~Liberada~~ → Fechada". */
 export function LinhaMudanca({ item }: { item: ItemView }) {
   if (item.acao === "DIAS")
@@ -46,7 +60,7 @@ function sufixo(item: ItemView) {
   return item.cep ? ` · ${formatCep(item.cep)}` : "";
 }
 
-export function AlteracoesPendentes({ itens }: { itens: ItemView[] }) {
+export function AlteracoesPendentes({ itens, podeEditar }: { itens: ItemView[]; podeEditar: boolean }) {
   return (
     <Card
       id="alteracoes"
@@ -68,7 +82,7 @@ export function AlteracoesPendentes({ itens }: { itens: ItemView[] }) {
             </div>
             <div className="flex flex-col items-end gap-[9px]">
               <ImpactoTag impacto={item.impacto} />
-              <DesfazerItem itemId={item.id} nome={item.nome} />
+              {podeEditar && <DesfazerItem itemId={item.id} nome={item.nome} />}
             </div>
           </li>
         ))}

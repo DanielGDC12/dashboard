@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth/dal";
+import { autorizar, requireUser } from "@/lib/auth/dal";
 import { audit } from "@/lib/auth/audit";
 import { createClient } from "@/lib/supabase/server";
 import { consultarCep, type ConsultaCep } from "@/lib/mapa/ceps";
@@ -98,7 +98,8 @@ export type EdicaoInput = z.input<typeof edicaoSchema>;
 
 /** Prévia: quantos assinantes a edição impacta (sem gravar). */
 export async function simularEdicaoAction(input: EdicaoInput) {
-  await requireUser();
+  const auth = await autorizar("editar");
+  if (!auth.ok) return auth;
   const parsed = edicaoSchema.safeParse(input);
   if (!parsed.success) return { ok: false as const, erro: parsed.error.issues[0]?.message ?? "Dados inválidos." };
   try {
@@ -112,7 +113,9 @@ export async function simularEdicaoAction(input: EdicaoInput) {
 
 /** "Salvar no rascunho". */
 export async function salvarEdicaoAction(input: EdicaoInput): Promise<({ ok: true } & ResultadoEdicao) | Falha> {
-  const user = await requireUser();
+  const auth = await autorizar("editar");
+  if (!auth.ok) return auth;
+  const { user } = auth;
   const parsed = edicaoSchema.safeParse(input);
   if (!parsed.success) return { ok: false, erro: parsed.error.issues[0]?.message ?? "Dados inválidos." };
 

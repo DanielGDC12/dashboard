@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth/dal";
+import { pode } from "@/lib/auth/permissoes";
 import { getBairro, getPoliticas, pico, topDias } from "@/lib/territorio/data";
 import { FreteCorte } from "@/components/territorio/frete";
 import { diaCurto, diaNome, fmt, formatCep, pct, plural } from "@/lib/territorio/status";
@@ -62,8 +64,9 @@ export default function TerritorioBairroPage({ params, searchParams }: PageProps
 
 async function Bairro({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const [{ uf, cidade: cidadeSlug, bairro: slug }, sp] = await Promise.all([params, searchParams]);
-  const editando = sp.editar !== undefined;
-  const [r, politicas] = await Promise.all([getBairro(uf, cidadeSlug, slug), getPoliticas()]);
+  const [user, r, politicas] = await Promise.all([requireUser(), getBairro(uf, cidadeSlug, slug), getPoliticas()]);
+  const podeEditar = pode(user, "editar");
+  const editando = podeEditar && sp.editar !== undefined;
   if (!r) notFound();
   const { t, estado, cidade, bairro } = r;
 
@@ -111,9 +114,11 @@ async function Bairro({ params, searchParams }: { params: Params; searchParams: 
           .filter(Boolean)
           .join(" · ")}
         action={
-          <PillLink href={`${bairro.href}?editar=1`} variant="primario">
-            Editar área
-          </PillLink>
+          podeEditar ? (
+            <PillLink href={`${bairro.href}?editar=1`} variant="primario">
+              Editar área
+            </PillLink>
+          ) : undefined
         }
       />
 

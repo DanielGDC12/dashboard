@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Logo } from "@/components/auth/logo";
 import { EnvBadge } from "@/components/auth/ui";
 import { requireUser } from "@/lib/auth/dal";
+import { rotuloRevisao } from "@/lib/auth/permissoes";
 import { getPendencias } from "@/lib/publicacoes/pendentes";
 import type { UserRole } from "@/lib/auth/whitelist";
 
@@ -68,7 +69,7 @@ function plural(n: number, one: string, many: string) {
   return `${numberBR.format(n)} ${n === 1 ? one : many}`;
 }
 
-export function PendingChangesPill({ changes, impactedSubscribers, reviewHref }: PendingChanges) {
+export function PendingChangesPill({ changes, impactedSubscribers, reviewHref, rotulo = "Revisar" }: PendingChanges & { rotulo?: string }) {
   return (
     <div
       role="status"
@@ -82,16 +83,16 @@ export function PendingChangesPill({ changes, impactedSubscribers, reviewHref }:
         href={reviewHref}
         className="flex h-[34px] items-center rounded-full bg-grafite px-4 font-semibold text-white transition hover:bg-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-grafite"
       >
-        <span className="md:hidden">Revisar · {numberBR.format(changes)}</span>
-        <span className="hidden md:inline">Revisar e publicar</span>
+        <span className="md:hidden">{rotulo.split(" ")[0]} · {numberBR.format(changes)}</span>
+        <span className="hidden md:inline">{rotulo}</span>
       </Link>
     </div>
   );
 }
 
 async function PendingSlot() {
-  const pending = await getPendencias();
-  return pending && pending.changes > 0 ? <PendingChangesPill {...pending} /> : null;
+  const [user, pending] = await Promise.all([requireUser(), getPendencias()]);
+  return pending && pending.changes > 0 ? <PendingChangesPill {...pending} rotulo={rotuloRevisao(user)} /> : null;
 }
 
 async function UserChip() {

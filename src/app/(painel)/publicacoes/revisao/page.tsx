@@ -1,10 +1,12 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { getRevisao, type FiltroAssinatura } from "@/lib/publicacoes/data";
+import { requireUser } from "@/lib/auth/dal";
+import { pode } from "@/lib/auth/permissoes";
 import { ROLE_LABEL } from "@/components/painel/header";
 import { pillClass } from "@/components/territorio/ui";
 import { PublicarPainel } from "@/components/publicacoes/publicar-painel";
-import { AlteracoesPendentes, AssinaturasImpactadas, EntregasPorDia, ImpactoAssinantes } from "@/components/publicacoes/revisao";
+import { AlteracoesPendentes, AssinaturasImpactadas, EntregasPorDia, ImpactoAssinantes, RevisaoSomenteConsulta } from "@/components/publicacoes/revisao";
 import { Tag, VoltarLink, haQuanto } from "@/components/publicacoes/ui";
 
 /**
@@ -28,7 +30,8 @@ async function Revisao({ searchParams }: { searchParams: PageProps<"/publicacoes
   const sp = await searchParams;
   const f = typeof sp.f === "string" && FILTROS.includes(sp.f as FiltroAssinatura) ? (sp.f as FiltroAssinatura) : "todas";
   const p = Number(typeof sp.p === "string" ? sp.p : 1) || 1;
-  const r = await getRevisao({ filtro: f, pagina: p });
+  const [user, r] = await Promise.all([requireUser(), getRevisao({ filtro: f, pagina: p })]);
+  const podeEditar = pode(user, "editar");
 
   if (r.vazio) {
     return (
@@ -78,21 +81,26 @@ async function Revisao({ searchParams }: { searchParams: PageProps<"/publicacoes
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,407px)]">
         <div className="flex min-w-0 flex-col gap-[22px]">
-          <AlteracoesPendentes itens={r.itens} />
+          <AlteracoesPendentes itens={r.itens} podeEditar={podeEditar} />
           <EntregasPorDia antes={r.impacto.porDia.antes} depois={r.impacto.porDia.depois} />
           <AssinaturasImpactadas r={r} filtro={f} />
         </div>
         <div className="flex min-w-0 flex-col gap-4">
           <p className="text-[16px] font-semibold leading-[23.2px] text-verde">Configurações da publicação</p>
           <ImpactoAssinantes r={r} />
-          <PublicarPainel
-            publicacaoId={publicacao.id}
-            hoje={r.hoje}
-            vigenciaInicial={r.vigencia}
-            diasNovos={r.diasNovos}
-            temAnalise={!!r.analise}
-            impactados={r.impacto.total}
-          />
+          {podeEditar ? (
+            <PublicarPainel
+              publicacaoId={publicacao.id}
+              hoje={r.hoje}
+              vigenciaInicial={r.vigencia}
+              diasNovos={r.diasNovos}
+              temAnalise={!!r.analise}
+              impactados={r.impacto.total}
+              podePublicar={pode(user, "publicar")}
+            />
+          ) : (
+            <RevisaoSomenteConsulta vigencia={r.vigencia} />
+          )}
         </div>
       </div>
     </>

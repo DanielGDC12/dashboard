@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth/dal";
+import { pode } from "@/lib/auth/permissoes";
 import { getVersao, type FiltroVersao, type ItemView, type Versao } from "@/lib/publicacoes/data";
 import { fmt, formatCep, plural } from "@/lib/territorio/status";
 import { EmBreveButton } from "@/components/territorio/ui";
@@ -45,12 +47,14 @@ async function Detalhe({
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const n = Number(id);
   if (!Number.isInteger(n) || n <= 0) notFound();
-  const v = await getVersao(n);
+  const [user, v] = await Promise.all([requireUser(), getVersao(n)]);
   if (!v) notFound();
   if (v.publicacao.status === "REVISAO") redirect("/publicacoes/revisao");
 
   const f = typeof sp.f === "string" && FILTROS.includes(sp.f as FiltroVersao) ? (sp.f as FiltroVersao) : "tudo";
   const { publicacao: p } = v;
+  const podeEditar = pode(user, "editar");
+  const podePublicar = pode(user, "publicar");
   const itensErro = v.itens.filter((i) => i.statusItem === "ERRO");
 
   return (
@@ -89,8 +93,8 @@ async function Detalhe({
         <div className="flex min-w-0 flex-col gap-4">
           <p className="text-[16px] font-semibold leading-[23.2px] text-verde">Status da versão</p>
           <LinhaDoTempo passos={v.passos} />
-          <StatusPorRegiao v={v} />
-          <Gerenciar v={v} itensErro={itensErro.length} />
+          <StatusPorRegiao v={v} podePublicar={podePublicar} />
+          <Gerenciar v={v} itensErro={itensErro.length} podeEditar={podeEditar} podePublicar={podePublicar} />
         </div>
       </div>
     </>
@@ -295,7 +299,7 @@ function LinhaDoTempo({ passos }: { passos: Versao["passos"] }) {
   );
 }
 
-function StatusPorRegiao({ v }: { v: Versao }) {
+function StatusPorRegiao({ v, podePublicar }: { v: Versao; podePublicar: boolean }) {
   const protocolo = v.protocolos.join(" · ");
   return (
     <Card id="regioes" titulo="Status por região" icone={<MapaIcon />}>
@@ -320,7 +324,7 @@ function StatusPorRegiao({ v }: { v: Versao }) {
                 ) : (
                   <StatusBadge dot={DOT.atencao}>Aguardando VTEX</StatusBadge>
                 )}
-                {falhou && v.publicacao.status === "ERRO" ? (
+                {falhou && podePublicar && v.publicacao.status === "ERRO" ? (
                   <ReprocessarButton publicacaoId={v.publicacao.id} />
                 ) : (
                   <span className="text-[13px] leading-[18.9px] text-texto-secundario">{plural(r.itens, "alteração", "alterações")}</span>
@@ -334,14 +338,24 @@ function StatusPorRegiao({ v }: { v: Versao }) {
   );
 }
 
-function Gerenciar({ v, itensErro }: { v: Versao; itensErro: number }) {
+function Gerenciar({
+  v,
+  itensErro,
+  podeEditar,
+  podePublicar,
+}: {
+  v: Versao;
+  itensErro: number;
+  podeEditar: boolean;
+  podePublicar: boolean;
+}) {
   const erro = v.publicacao.status === "ERRO";
   const publicadas = v.regioes.filter((r) => r.status === "publicada").map((r) => r.cidade);
   return (
     <Card id="gerenciar" titulo="Gerenciar versão" icone={<GerenciarIcon />}>
       <div className="flex flex-col gap-3">
-        {erro && <CorrigirButton publicacaoId={v.publicacao.id} />}
-        {erro && <ReprocessarButton publicacaoId={v.publicacao.id} bloco />}
+        {erro && podeEditar && <CorrigirButton publicacaoId={v.publicacao.id} />}
+        {erro && podePublicar && <ReprocessarButton publicacaoId={v.publicacao.id} bloco />}
         <span className="[&>button]:h-11 [&>button]:w-full [&>button]:border-verde [&>button]:text-[15px] [&>button]:text-verde">
           <EmBreveButton variant="escuro-outline">Exportar assinantes impactados</EmBreveButton>
         </span>
@@ -349,13 +363,17 @@ function Gerenciar({ v, itensErro }: { v: Versao; itensErro: number }) {
           <EmBreveButton variant="neutro">Comparar com outra versão</EmBreveButton>
         </span>
         <p className="rounded-[6px] border border-[#EADFA3] bg-atencao-claro px-4 py-[13px] text-[13px] leading-[18.9px] text-grafite">
-          {erro
+          {erro && !podeEditar
+            ? "A publicação falhou e a VTEX mantém as regras anteriores. A Gestão ou a Logística pode corrigir."
+            : erro
             ? `Corrigir abre um novo rascunho com ${itensErro ? plural(itensErro, "o item com erro", `os ${fmt(itensErro)} itens com erro`) : "os itens que não publicaram"}.${
                 publicadas.length ? ` O que já foi publicado em ${publicadas.join(", ")} não muda.` : ""
-              } Reenviar manda a mesma versão de novo.`
+              } ${podePublicar ? "Reenviar manda a mesma versão de novo." : "Quem publica a correção é a Gestão."}`
             : v.publicacao.status === "ENVIADO"
               ? "O Iota.Hub está processando. A VTEX passa a valer em ~15 min após a publicação."
-              : "Versão publicada. Para mudar algo, edite o território e publique uma nova versão."}
+              : podeEditar
+                ? "Versão publicada. Para mudar algo, edite o território e publique uma nova versão."
+                : "Versão publicada."}
         </p>
       </div>
     </Card>

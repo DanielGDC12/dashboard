@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { requireUser } from "@/lib/auth/dal";
+import { pode, rotuloRevisao, type Papel } from "@/lib/auth/permissoes";
 import { listPublicacoes, type PublicacaoCard, type StatusPub } from "@/lib/publicacoes/data";
 import { fmt, plural, searchKey } from "@/lib/territorio/status";
 import { ROLE_LABEL } from "@/components/painel/header";
@@ -43,7 +45,7 @@ async function Historico({ searchParams }: { searchParams: PageProps<"/publicaco
   const sp = await searchParams;
   const f: Filtro = typeof sp.f === "string" && sp.f in FILTRO_STATUS ? (sp.f as Filtro) : "todas";
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";
-  const { cards, trilha } = await listPublicacoes();
+  const [user, { cards, trilha }] = await Promise.all([requireUser(), listPublicacoes()]);
 
   const revisao = cards.find((c) => c.status === "REVISAO");
   const conta = (s: StatusPub) => cards.filter((c) => c.status === s).length;
@@ -81,7 +83,7 @@ async function Historico({ searchParams }: { searchParams: PageProps<"/publicaco
               href="/publicacoes/revisao"
               className="inline-flex h-11 items-center rounded-full bg-verde px-7 text-[15px] font-semibold text-white transition hover:bg-[#00463a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-verde"
             >
-              Revisar pendentes ({revisao.totalItens})
+              {pode(user, "editar") ? "Revisar" : "Ver"} pendentes ({revisao.totalItens})
             </Link>
           )}
         </div>
@@ -114,7 +116,7 @@ async function Historico({ searchParams }: { searchParams: PageProps<"/publicaco
       {visiveis.length ? (
         <div className="grid gap-[18px] md:grid-cols-2 xl:grid-cols-3">
           {visiveis.map((c) => (
-            <VersaoCard key={c.id} c={c} />
+            <VersaoCard key={c.id} c={c} user={user} />
           ))}
         </div>
       ) : (
@@ -184,14 +186,14 @@ function Linha({ label, children, erro, ultima }: { label: string; children: Rea
   );
 }
 
-function VersaoCard({ c }: { c: PublicacaoCard }) {
+function VersaoCard({ c, user }: { c: PublicacaoCard; user: Papel }) {
   const botao =
     c.status === "REVISAO"
-      ? { href: "/publicacoes/revisao", label: "Revisar e publicar" }
+      ? { href: "/publicacoes/revisao", label: rotuloRevisao(user) }
       : c.status === "ENVIADO"
         ? { href: `/publicacoes/${c.id}`, label: "Acompanhar" }
-        : c.status === "ERRO"
-          ? { href: `/publicacoes/${c.id}`, label: "Corrigir e reenviar" }
+        : c.status === "ERRO" && pode(user, "editar")
+          ? { href: `/publicacoes/${c.id}`, label: pode(user, "publicar") ? "Corrigir e reenviar" : "Corrigir" }
           : { href: `/publicacoes/${c.id}`, label: "Ver versão" };
   return (
     <article className={`flex flex-col rounded-[10px] border bg-white px-5 pb-5 pt-[18px] ${c.status === "ERRO" ? "border-[#F3B4BD]" : "border-borda"}`}>

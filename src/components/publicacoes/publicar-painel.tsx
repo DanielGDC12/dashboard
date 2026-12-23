@@ -42,6 +42,7 @@ export function PublicarPainel({
   diasNovos,
   temAnalise,
   impactados,
+  podePublicar,
 }: {
   publicacaoId: number;
   hoje: string;
@@ -49,6 +50,8 @@ export function PublicarPainel({
   diasNovos: number[];
   temAnalise: boolean;
   impactados: number;
+  /** Logística prepara o rascunho (data, itens, descartar), mas não publica. */
+  podePublicar: boolean;
 }) {
   const router = useRouter();
   const [vigencia, setVigencia] = useState(vigenciaInicial);
@@ -220,28 +223,32 @@ export function PublicarPainel({
           <span className="text-verde">
             <PublicarIcon />
           </span>
-          Publicar versão v{publicacaoId}
+          {podePublicar ? "Publicar versão" : "Rascunho"} v{publicacaoId}
         </h2>
 
         <form
           className="mt-4 flex flex-col"
           onSubmit={(e) => {
             e.preventDefault();
-            if (pronto && !pendente) publicar();
+            if (podePublicar && pronto && !pendente) publicar();
           }}
         >
-          <label htmlFor="motivo" className="text-[13px] font-bold leading-[18.9px] text-grafite">
-            Motivo da alteração
-          </label>
-          <textarea
-            id="motivo"
-            required
-            rows={3}
-            value={motivo}
-            onChange={(e) => setMotivo(e.target.value)}
-            placeholder="Ex.: nova rota de quinta na Zona Sul"
-            className="mt-[6px] min-h-[89px] resize-y rounded-[6px] border border-[#D9D9D9] bg-white px-[14px] py-3 text-[15px] leading-[19.5px] text-grafite placeholder:text-desabilitado-texto focus:border-verde focus:outline-none focus:ring-2 focus:ring-verde/20"
-          />
+          {podePublicar && (
+            <>
+              <label htmlFor="motivo" className="text-[13px] font-bold leading-[18.9px] text-grafite">
+                Motivo da alteração
+              </label>
+              <textarea
+                id="motivo"
+                required
+                rows={3}
+                value={motivo}
+                onChange={(e) => setMotivo(e.target.value)}
+                placeholder="Ex.: nova rota de quinta na Zona Sul"
+                className="mt-[6px] min-h-[89px] resize-y rounded-[6px] border border-[#D9D9D9] bg-white px-[14px] py-3 text-[15px] leading-[19.5px] text-grafite placeholder:text-desabilitado-texto focus:border-verde focus:outline-none focus:ring-2 focus:ring-verde/20"
+              />
+            </>
+          )}
 
           <p className="mt-[14px] rounded-[8px] border border-borda bg-fundo-bloco px-[14px] py-3 text-[13px] leading-[18.9px] text-texto-secundario">
             {recalculando
@@ -260,26 +267,34 @@ export function PublicarPainel({
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={!pronto || pendente || recalculando}
-            className="mt-[14px] inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-full bg-verde text-[15px] font-semibold text-white transition hover:bg-[#00463a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-verde disabled:cursor-not-allowed disabled:bg-desabilitado disabled:text-desabilitado-texto"
-          >
-            {pendente ? "Enviando ao Iota.Hub…" : "Publicar versão"}
-          </button>
-          <p className="mt-[7px] text-center text-[13px] leading-[18.9px] text-texto-secundario" aria-live="polite">
-            {pendente
-              ? "Não feche a página até terminar o envio."
-              : motivo.trim().length < 3
-                ? "Informe o motivo para publicar"
-                : "Tudo pronto para publicar"}
-          </p>
+          {podePublicar ? (
+            <>
+              <button
+                type="submit"
+                disabled={!pronto || pendente || recalculando}
+                className="mt-[14px] inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-full bg-verde text-[15px] font-semibold text-white transition hover:bg-[#00463a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-verde disabled:cursor-not-allowed disabled:bg-desabilitado disabled:text-desabilitado-texto"
+              >
+                {pendente ? "Enviando ao Iota.Hub…" : "Publicar versão"}
+              </button>
+              <p className="mt-[7px] text-center text-[13px] leading-[18.9px] text-texto-secundario" aria-live="polite">
+                {pendente
+                  ? "Não feche a página até terminar o envio."
+                  : motivo.trim().length < 3
+                    ? "Informe o motivo para publicar"
+                    : "Tudo pronto para publicar"}
+              </p>
+            </>
+          ) : (
+            <p className="mt-[14px] text-[14px] leading-[20.3px] text-grafite">
+              As alterações já estão salvas. Quem publica é a Gestão ou um administrador: avise quando o rascunho estiver pronto.
+            </p>
+          )}
 
           <Link
             href="/publicacoes"
             className="mt-[22px] inline-flex h-11 w-full items-center justify-center rounded-full border border-grafite bg-white text-[15px] font-semibold text-grafite transition hover:bg-fundo-bloco focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-verde"
           >
-            Salvar e revisar depois
+            {podePublicar ? "Salvar e revisar depois" : "Voltar para publicações"}
           </Link>
           <button
             type="button"

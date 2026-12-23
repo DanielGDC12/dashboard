@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth/dal";
+import { autorizar } from "@/lib/auth/dal";
 import { audit } from "@/lib/auth/audit";
 import { createClient } from "@/lib/supabase/server";
 import { enviarPublicacao, previsualizarEnvio, type EnvioResumo } from "@/lib/iota/publicar";
@@ -24,7 +24,9 @@ function revalidar(id?: number) {
 
 /** 05 · Revisão e publicação → "Publicar versão". */
 export async function publicarAction(input: z.input<typeof envioSchema>): Promise<EnvioResumo | Falha> {
-  const user = await requireUser();
+  const auth = await autorizar("publicar");
+  if (!auth.ok) return auth;
+  const { user } = auth;
   const parsed = envioSchema.safeParse(input);
   if (!parsed.success) return { ok: false, erro: parsed.error.issues[0]?.message ?? "Dados inválidos." };
 
@@ -60,7 +62,9 @@ const vigenciaSchema = z.object({
 export async function definirVigenciaAction(
   input: z.input<typeof vigenciaSchema>,
 ): Promise<{ ok: true; recalculada: boolean } | Falha> {
-  const user = await requireUser();
+  const auth = await autorizar("editar");
+  if (!auth.ok) return auth;
+  const { user } = auth;
   const parsed = vigenciaSchema.safeParse(input);
   if (!parsed.success) return { ok: false, erro: parsed.error.issues[0]?.message ?? "Data inválida." };
   const { publicacaoId, data } = parsed.data;
@@ -83,7 +87,9 @@ export async function definirVigenciaAction(
 
 /** 07 · Versão com falha → "Reprocessar": reenvia a mesma versão (nova tentativa). */
 export async function reenviarAction(publicacaoId: number): Promise<EnvioResumo | Falha> {
-  const user = await requireUser();
+  const auth = await autorizar("publicar");
+  if (!auth.ok) return auth;
+  const { user } = auth;
   const id = Number(publicacaoId);
   const supabase = await createClient();
   const { data: ultimo } = await supabase
@@ -119,7 +125,9 @@ export async function reenviarAction(publicacaoId: number): Promise<EnvioResumo 
  * itens que falharam (ou, se nenhum foi marcado, os que não publicaram).
  */
 export async function corrigirAction(publicacaoId: number): Promise<{ ok: true; id: number } | Falha> {
-  const user = await requireUser();
+  const auth = await autorizar("editar");
+  if (!auth.ok) return auth;
+  const { user } = auth;
   const id = Number(publicacaoId);
   const supabase = await createClient();
 
@@ -168,7 +176,9 @@ export async function corrigirAction(publicacaoId: number): Promise<{ ok: true; 
 
 /** 05 · "Descartar alterações": apaga o rascunho em revisão e seus rascunhos de edição. */
 export async function descartarAction(publicacaoId: number): Promise<{ ok: true } | Falha> {
-  const user = await requireUser();
+  const auth = await autorizar("editar");
+  if (!auth.ok) return auth;
+  const { user } = auth;
   const id = Number(publicacaoId);
   const supabase = await createClient();
 
@@ -188,7 +198,9 @@ export async function descartarAction(publicacaoId: number): Promise<{ ok: true 
 
 /** Payloads que seriam enviados, sem chamar o Iota.Hub. */
 export async function previsualizarAction(publicacaoId: number) {
-  const user = await requireUser();
+  const auth = await autorizar("publicar");
+  if (!auth.ok) return auth;
+  const { user } = auth;
   return previsualizarEnvio({
     publicacaoId: Number(publicacaoId),
     usuario: { id: user.id, email: user.email },
@@ -198,7 +210,9 @@ export async function previsualizarAction(publicacaoId: number) {
 
 /** 05 · "Desfazer" um item do rascunho: a área volta ao publicado naquele aspecto (status ou dias). */
 export async function desfazerItemAction(itemId: number): Promise<{ ok: true; rascunhoVazio: boolean } | Falha> {
-  const user = await requireUser();
+  const auth = await autorizar("editar");
+  if (!auth.ok) return auth;
+  const { user } = auth;
   const id = Number(itemId);
   if (!Number.isInteger(id) || id <= 0) return { ok: false, erro: "Item inválido." };
   try {

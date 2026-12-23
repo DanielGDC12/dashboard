@@ -9,6 +9,13 @@ export const ROLES: { value: UserRole; label: string }[] = [
   { value: "atendimento", label: "Atendimento" },
 ];
 
+/** O que cada perfil faz, em uma linha (formulário de convite e edição). */
+export const ROLE_RESUMO: Record<UserRole, string> = {
+  gestao: "Consulta tudo, edita o rascunho e publica.",
+  logistica: "Consulta tudo e edita o rascunho. Não publica.",
+  atendimento: "Só consulta: território, assinaturas e publicações.",
+};
+
 export const roleLabel = (r: UserRole) => ROLES.find((x) => x.value === r)?.label ?? r;
 
 const TAG_BASE =

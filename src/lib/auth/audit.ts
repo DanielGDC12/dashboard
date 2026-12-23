@@ -14,6 +14,8 @@ export type AuthAuditEvent =
   | "trusted_device_created"
   | "trusted_device_used"
   | "logout"
+  // Ação recusada pelo perfil (metadata.permissao)
+  | "permissao_negada"
   // Tela de usuários (ações de administrador). `email` = usuário afetado;
   // quem fez fica em metadata.by.
   | "user_invited"

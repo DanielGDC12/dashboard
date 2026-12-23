@@ -1,13 +1,15 @@
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth/dal";
+import { pode, type Papel, type Permissao } from "@/lib/auth/permissoes";
 import { listUsuarios } from "@/lib/usuarios/data";
 import { plural } from "@/lib/territorio/status";
 import { PageHead, SectionCard } from "@/components/territorio/ui";
+import { AbasUsuarios } from "@/components/usuarios/abas";
 import { ConvidarUsuario, ReativarUsuario, UsuarioAcoes } from "@/components/usuarios/acoes";
 import { DataHora, MfaStatus, RoleTag, Tabela, UsuarioCell } from "@/components/usuarios/ui";
 
 /**
- * Figma "10 · Usuários e auditoria" (2868:3445) — por enquanto só a parte de usuários.
+ * Figma "10 · Usuários e auditoria" (2868:3445) › Usuários. A auditoria fica em /usuarios/auditoria.
  * Todos os usuários veem a lista; convidar, editar, resetar autenticador e
  * remover são só de administrador (checado de novo nas Server Actions).
  */
@@ -27,7 +29,7 @@ async function Usuarios() {
   const removidos = usuarios.filter((u) => !u.active);
   const admins = ativos.filter((u) => u.isAdmin).length;
   const pendentes = ativos.filter((u) => !u.hasTotp).length;
-  const podeGerenciar = me.isAdmin;
+  const podeGerenciar = pode(me, "gerenciar_usuarios");
 
   return (
     <>
@@ -43,6 +45,8 @@ async function Usuarios() {
           .join(" · ")}
         action={podeGerenciar ? <ConvidarUsuario /> : undefined}
       />
+
+      {pode(me, "ver_auditoria") && <AbasUsuarios atual="usuarios" />}
 
       {!podeGerenciar && (
         <p className="rounded-[10px] border-l-4 border-borda-forte bg-fundo-bloco px-4 py-2.5 text-[13px] leading-[18.9px] text-texto-secundario">
@@ -128,8 +132,47 @@ async function Usuarios() {
           />
         </SectionCard>
       )}
+
+      <SectionCard id="perfis" title="Perfis e permissões" subtitle="O que cada perfil pode fazer no painel">
+        <Tabela
+          colunas={[{ label: "Permissão" }, ...PAPEIS.map((p) => ({ label: p.label }))]}
+          linhas={PERMISSOES.map((l) => ({
+            key: l.label,
+            celulas: [
+              <span key="l" className="font-semibold text-grafite">
+                {l.label}
+              </span>,
+              ...PAPEIS.map((p) => <SimNao key={p.label} sim={!l.permissao || pode(p.papel, l.permissao)} />),
+            ],
+          }))}
+          vazio=""
+        />
+        <p className="py-3 text-[13px] leading-[18.9px] text-texto-secundario">
+          Administrador é uma marcação à parte: vale junto com qualquer perfil e libera tudo.
+        </p>
+      </SectionCard>
     </>
   );
+}
+
+const PAPEIS: { label: string; papel: Papel }[] = [
+  { label: "Atendimento", papel: { role: "atendimento", isAdmin: false } },
+  { label: "Logística", papel: { role: "logistica", isAdmin: false } },
+  { label: "Gestão", papel: { role: "gestao", isAdmin: false } },
+  { label: "Administrador", papel: { role: "gestao", isAdmin: true } },
+];
+
+/** Sem `permissao`: liberado a todos que têm acesso ao painel. */
+const PERMISSOES: { label: string; permissao?: Permissao }[] = [
+  { label: "Consultar território, assinaturas e publicações" },
+  { label: "Editar áreas e o rascunho", permissao: "editar" },
+  { label: "Publicar e reenviar versões", permissao: "publicar" },
+  { label: "Gerenciar usuários", permissao: "gerenciar_usuarios" },
+  { label: "Ver a auditoria", permissao: "ver_auditoria" },
+];
+
+function SimNao({ sim }: { sim: boolean }) {
+  return sim ? <strong className="font-bold text-verde">Sim</strong> : <span className="text-desabilitado-texto">Não</span>;
 }
 
 function UsuariosSkeleton() {

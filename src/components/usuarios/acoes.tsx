@@ -12,7 +12,7 @@ import {
 import type { UserRole } from "@/lib/auth/whitelist";
 import { pillClass } from "@/components/territorio/ui";
 import { Dialog, FormError } from "./dialog";
-import { ROLES } from "./ui";
+import { ROLES, ROLE_RESUMO } from "./ui";
 
 export type UsuarioResumo = {
   id: string;
@@ -149,6 +149,13 @@ function UsuarioForm({
             </label>
           ))}
         </div>
+        <ul className="mt-2.5 flex flex-col gap-0.5 text-[13px] leading-[18.9px] text-texto-secundario">
+          {ROLES.map((r) => (
+            <li key={r.value}>
+              <strong className="font-semibold text-grafite">{r.label}:</strong> {ROLE_RESUMO[r.value]}
+            </li>
+          ))}
+        </ul>
       </fieldset>
 
       <label className={`flex items-start gap-3 rounded-[8px] border border-borda p-3 ${lockAdmin ? "opacity-70" : "cursor-pointer"}`}>
@@ -166,7 +173,7 @@ function UsuarioForm({
           <span className="text-texto-secundario">
             {lockAdmin
               ? "Você não pode tirar o seu próprio acesso de administrador."
-              : "Pode convidar, editar, resetar o autenticador e remover usuários."}
+              : "Pode tudo no painel, em qualquer perfil: edita, publica, gerencia usuários e vê a auditoria."}
           </span>
         </span>
       </label>
