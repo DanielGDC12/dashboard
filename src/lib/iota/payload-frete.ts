@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   SCHEMA_VERSION,
@@ -19,7 +20,7 @@ import {
   type RuaRow,
 } from "./dados";
 import type { Base } from "@/lib/rascunho/impacto";
-import { aplicacaoVtex, paraPoliticaDeTeste, type PoliticaEnvio } from "./aplicacao";
+import { aplicacaoVtex, eventoDe, paraPoliticaDeTeste, type PoliticaEnvio } from "./aplicacao";
 import { gruposPorItem } from "./cobertura";
 
 /** Como a mudança desce na hierarquia. A CONFIRMAR com o Iota.Hub. */
@@ -168,6 +169,16 @@ function propagacao(item: ItemRow) {
   return PROPAGACAO.liberaFilhosAtivos;
 }
 
+/**
+ * Hash único da publicação (reunião com a IOTA, 23/12/2026): sha256 do id da
+ * versão + alterações. É o mesmo em todas as tentativas da mesma versão e muda
+ * de uma versão para outra; a IOTA o devolve no 200 e no callback para casar
+ * logs e status dos dois lados.
+ */
+export function hashPublicacao(publicacaoId: number, alteracoes: AlteracaoFrete[]) {
+  return createHash("sha256").update(`mtq-frete-${publicacaoId}\n${JSON.stringify(alteracoes)}`).digest("hex");
+}
+
 /** Monta e valida o body do POST /freight. */
 export async function montarPayloadFrete(
   supabase: SupabaseClient,
@@ -237,6 +248,7 @@ export async function montarPayloadFrete(
       });
       return {
         item_id: String(item.id),
+        evento: eventoDe(ACAO_DER_PARA_IOTA[item.acao], desativa),
         acao: ACAO_DER_PARA_IOTA[item.acao],
         alvo: ctx.alvo,
         antes: { status: statusAntes, dias_entrega: diasIota(item.valor_anterior?.dias ?? dias) },
@@ -261,6 +273,7 @@ export async function montarPayloadFrete(
     publicacao: {
       id: String(publicacao.id),
       chave_idempotencia: `mtq-frete-${publicacao.id}-t${op.tentativa}`,
+      hash: hashPublicacao(publicacao.id, alteracoes),
       tipo: publicacao.tipo,
       publicacao_origem_id: publicacao.publicacao_origem_id
         ? { id: String(publicacao.publicacao_origem_id), tipo: publicacao.tipo }

@@ -336,7 +336,7 @@ function StatusPorRegiao({ v, podePublicar }: { v: Versao; podePublicar: boolean
                 ) : (
                   <StatusBadge dot={DOT.atencao}>Aguardando VTEX</StatusBadge>
                 )}
-                {falhou && podePublicar && v.publicacao.status === "ERRO" ? (
+                {falhou && podePublicar && v.publicacao.status === "ERRO" && !v.reenvioBloqueado ? (
                   <ReprocessarButton publicacaoId={v.publicacao.id} />
                 ) : (
                   <span className="text-[13px] leading-[18.9px] text-texto-secundario">{plural(r.itens, "alteração", "alterações")}</span>
@@ -367,7 +367,12 @@ function Gerenciar({
     <Card id="gerenciar" titulo="Gerenciar versão" icone={<GerenciarIcon />}>
       <div className="flex flex-col gap-3">
         {erro && podeEditar && <CorrigirButton publicacaoId={v.publicacao.id} />}
-        {erro && podePublicar && <ReprocessarButton publicacaoId={v.publicacao.id} bloco />}
+        {erro && podePublicar && !v.reenvioBloqueado && <ReprocessarButton publicacaoId={v.publicacao.id} bloco />}
+        {erro && v.reenvioBloqueado && (
+          <p className="rounded-[6px] border border-borda bg-fundo-bloco px-4 py-[13px] text-[13px] leading-[18.9px] text-texto-secundario">
+            {v.reenvioBloqueado}
+          </p>
+        )}
         <span className="[&>button]:h-11 [&>button]:w-full [&>button]:border-verde [&>button]:text-[15px] [&>button]:text-verde">
           <EmBreveButton variant="escuro-outline">Exportar assinantes impactados</EmBreveButton>
         </span>

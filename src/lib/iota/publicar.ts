@@ -1,4 +1,5 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { publicEnv } from "@/lib/env";
 import { iotaConfig, postIota, type EndpointIota, type ResultadoIota } from "./client";
@@ -58,6 +59,26 @@ export async function previsualizarEnvio(p: ParametrosEnvio) {
   return { frete };
 }
 
+/**
+ * Motivo para não reenviar uma versão que falhou, ou null se pode. Bloqueia quando
+ * já existe versão mais nova enviada (ENVIADO, SUCESSO ou ERRO): reenviar a antiga
+ * desfaria o que a mais nova publicou. Para voltar atrás, cria-se uma alteração nova.
+ */
+export async function bloqueioDeReenvio(supabase: SupabaseClient, publicacaoId: number): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("publicacao")
+    .select("id")
+    .gt("id", publicacaoId)
+    .in("status", ["ENVIADO", "SUCESSO", "ERRO"])
+    .order("id")
+    .limit(1)
+    .maybeSingle();
+  if (error) return error.message;
+  return data
+    ? `A v${data.id}, mais nova, já foi enviada. Uma versão antiga não pode ser publicada de novo: para refazer estas alterações, crie uma alteração nova.`
+    : null;
+}
+
 export async function enviarPublicacao(p: ParametrosEnvio): Promise<EnvioResumo> {
   const supabase = await createClient();
   const dados = await carregarPublicacao(supabase, p.publicacaoId);
@@ -72,6 +93,12 @@ export async function enviarPublicacao(p: ParametrosEnvio): Promise<EnvioResumo>
   });
   if (publicacao.status !== "REVISAO" && publicacao.status !== "ERRO") {
     return vazio(`A publicação ${publicacao.id} está ${publicacao.status} e não pode ser enviada.`);
+  }
+  // Versionamento (reunião com a IOTA, 23/12/2026): nunca se publica uma versão antiga.
+  // Reenviar uma versão que falhou só vale enquanto nenhuma versão mais nova foi enviada.
+  if (publicacao.status === "ERRO") {
+    const bloqueio = await bloqueioDeReenvio(supabase, publicacao.id);
+    if (bloqueio) return vazio(bloqueio);
   }
 
   const { data: ultima, error: errUltima } = await supabase

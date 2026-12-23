@@ -108,6 +108,19 @@ linhas dele vierem com sucesso. Cada CEP aparece em uma linha só, com o estado 
 
 Exemplo gerado pelo código (dados fictícios): `exemplo-freight.json`.
 
+## Reunião com a IOTA (23/12/2026)
+
+- **Lote:** uma versão = um único `POST /freight` com todas as alterações (já era assim).
+- **Tipo de evento** (definido por nós): cada alteração leva `evento` = `CREATE` (ATIVAR), `UPDATE`
+  (DEFINIR_DIAS) ou `DELETE` (DESATIVAR ou área que fica INATIVO) — `eventoDe()` em `aplicacao.ts`.
+  O `tipo_evento` da raiz continua `PUBLICACAO_FRETE` (o lote mistura eventos).
+- **Hash único por publicação:** `publicacao.hash` = sha256 de `mtq-frete-{id}` + alterações
+  (`hashPublicacao`); igual em todas as tentativas da versão. A IOTA devolve no 200 e no callback; o
+  callback com hash diferente do enviado é recusado com 409.
+- **Versionamento:** nunca se publica uma versão antiga. "Reprocessar" uma versão com ERRO só vale se
+  nenhuma versão mais nova foi enviada (`bloqueioDeReenvio`, no servidor e na tela 07); senão, só
+  "Corrigir e reenviar em nova versão". A IOTA recusa (409) `publicacao.id` menor que o último recebido.
+
 ## Callback (`POST /api/iota/callback`, Fase 3.4)
 
 - Header `X-Callback-Token` = `IOTA_CALLBACK_TOKEN` (comparado em tempo constante). Rota liberada no `proxy.ts`.

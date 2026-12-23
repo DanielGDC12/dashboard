@@ -4,6 +4,7 @@
   "publicacao": {
     "id": "45",
     "chave_idempotencia": "mtq-frete-45-t1",
+    "hash": "1cc64a0cdb756484a68a3da4371eab80b5121d454f80baea694daaf034244572",
     "tipo": "CORRECAO",
     "publicacao_origem_id": {
       "id": "44",
@@ -42,6 +43,7 @@
     {
       "seq": 1,
       "item_id": "101",
+      "evento": "UPDATE",
       "acao": "DEFINIR_DIAS",
       "alvo": {
         "nivel": "RUA",
@@ -113,6 +115,7 @@
     {
       "seq": 2,
       "item_id": "102",
+      "evento": "UPDATE",
       "acao": "DEFINIR_DIAS",
       "alvo": {
         "nivel": "BAIRRO",
@@ -208,6 +211,7 @@
     {
       "seq": 3,
       "item_id": "103",
+      "evento": "DELETE",
       "acao": "DESATIVAR",
       "alvo": {
         "nivel": "RUA",

@@ -17,6 +17,12 @@
 const SIGLA = ["SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM"] as const;
 type Sigla = (typeof SIGLA)[number];
 
+/** Tipo de evento da alteração (contrato v2, 23/12/2026). */
+export function eventoDe(acao: "ATIVAR" | "DESATIVAR" | "DEFINIR_DIAS", desativa: boolean): "CREATE" | "UPDATE" | "DELETE" {
+  if (desativa || acao === "DESATIVAR") return "DELETE";
+  return acao === "ATIVAR" ? "CREATE" : "UPDATE";
+}
+
 export type PoliticaEnvio = { vtex_id: string; uf: string; dia_semana: number };
 export type RefPolitica = { vtex_id: string; dia: Sigla };
 export type AplicacaoVtex = {

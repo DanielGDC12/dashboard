@@ -19,6 +19,7 @@ import {
   type ItemRow,
   type Nivel,
 } from "@/lib/iota/dados";
+import { bloqueioDeReenvio } from "@/lib/iota/publicar";
 import { alvoDoItem, diasAtuais, ruasDoAlvo } from "@/lib/iota/payload-frete";
 import { situacaoConferencia, type Divergencia, type SituacaoConferencia, type TotaisDivergencia } from "@/lib/territorio/comparacao";
 import { slugify } from "@/lib/territorio/status";
@@ -595,6 +596,8 @@ export async function getVersao(id: number) {
     enviadaEm: primeiro?.enviado_em ?? null,
     aplicadaEm: aplicadaEm(status, pub.publicado_em as string | null, envios, views.some((i) => i.statusItem === "SUCESSO")),
     vigencia: pub.aplicar_a_partir_de as string | null,
+    /** Versionamento: motivo para não reenviar esta versão (há uma mais nova enviada). */
+    reenvioBloqueado: status === "ERRO" ? await bloqueioDeReenvio(supabase, pub.id as number) : null,
     motivo: [...envios].reverse().find((e) => e.observacao)?.observacao ?? null,
     itens: views,
     regioes,

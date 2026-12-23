@@ -12,6 +12,8 @@ export const callbackSchema = z.object({
   schema_version: z.string(),
   publicacao_id: z.string().regex(/^\d+$/),
   chave_idempotencia: z.string().min(1),
+  /** Hash único da publicação, o mesmo enviado em publicacao.hash. */
+  hash: z.string().regex(/^[0-9a-f]{64}$/).nullish(),
   protocolo: z.string().nullish(),
   modo: z.enum(["REAL", "SIMULACAO"]),
   status: z.enum(STATUS_CALLBACK),

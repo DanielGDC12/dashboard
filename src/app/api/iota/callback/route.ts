@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
     supabase.from("publicacao").select("id, status").eq("id", publicacaoId).maybeSingle(),
     supabase
       .from("publicacao_envio")
-      .select("tentativa, chave:request_payload->publicacao->>chave_idempotencia, vigencia:request_payload->publicacao->vigencia->>aplicar_a_partir_de")
+      .select("tentativa, chave:request_payload->publicacao->>chave_idempotencia, hash:request_payload->publicacao->>hash, vigencia:request_payload->publicacao->vigencia->>aplicar_a_partir_de")
       .eq("publicacao_id", publicacaoId)
       .eq("endpoint", "freight")
       .order("tentativa", { ascending: false })
@@ -55,6 +55,10 @@ export async function POST(request: NextRequest) {
   if (errPub || errEnvio) return NextResponse.json({ message: (errPub ?? errEnvio)!.message }, { status: 500 });
   if (!pub || !envio) return NextResponse.json({ message: `Publicação ${cb.publicacao_id} não encontrada ou nunca enviada.` }, { status: 404 });
 
+  // Hash único da publicação: se veio, tem de ser o que enviamos para esta versão.
+  if (cb.hash && envio.hash && cb.hash !== envio.hash) {
+    return NextResponse.json({ message: "hash não confere com a publicação enviada." }, { status: 409 });
+  }
   const atual = envio.chave === cb.chave_idempotencia;
   const erroItens = resumoErros(cb);
 

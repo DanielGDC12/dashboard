@@ -19,6 +19,14 @@ export const TIPO_EVENTO = {
   frete: "PUBLICACAO_FRETE", // A CONFIRMAR
 } as const;
 
+/**
+ * Tipo de evento por alteração (reunião com a IOTA, 23/12/2026: o painel define,
+ * no formato create/update/delete). ATIVAR → CREATE, DEFINIR_DIAS → UPDATE,
+ * DESATIVAR (ou área que fica INATIVO) → DELETE. Ver eventoDe() em aplicacao.ts.
+ */
+export const EVENTO = ["CREATE", "UPDATE", "DELETE"] as const;
+export type Evento = (typeof EVENTO)[number];
+
 /** Ação no contrato. O DER usa ATIVAR | INATIVAR | DIAS. */
 export const ACAO_IOTA = ["ATIVAR", "DESATIVAR", "DEFINIR_DIAS"] as const;
 export type AcaoIota = (typeof ACAO_IOTA)[number];
@@ -42,6 +50,7 @@ const estadoArea = z.object({
 export const alteracaoFreteSchema = z.object({
   seq: z.number().int(),
   item_id: z.string(),
+  evento: z.enum(EVENTO),
   acao: z.enum(ACAO_IOTA),
   alvo: z.object({
     nivel: z.string(), // CIDADE | BAIRRO | RUA
@@ -83,6 +92,8 @@ export const freteRequestSchema = z.object({
   publicacao: z.object({
     id: z.string(),
     chave_idempotencia: z.string(),
+    /** Hash único da publicação, sha256 hex (ver hashPublicacao): logs e status dos dois lados. */
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
     tipo: z.string(), // NORMAL | REPROCESSO | CORRECAO
     // v2: objeto quando a publicação corrige/reprocessa outra; null nas demais
     publicacao_origem_id: z.object({ id: z.string(), tipo: z.string() }).nullable(),

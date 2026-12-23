@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aplicacaoVtex, paraPoliticaDeTeste, type PoliticaEnvio } from "./aplicacao.ts";
+import { aplicacaoVtex, eventoDe, paraPoliticaDeTeste, type PoliticaEnvio } from "./aplicacao.ts";
 
 const politicas: PoliticaEnvio[] = [
   { vtex_id: "1acc656", uf: "SP", dia_semana: 1 },
@@ -49,4 +49,11 @@ test("política de teste: inclui ou remove só na política de teste", () => {
   const t2 = paraPoliticaDeTeste(des, "16d9986");
   assert.deepEqual(t2.incluir_em, []);
   assert.deepEqual(t2.remover_de.map((p) => p.vtex_id), ["16d9986"]);
+});
+
+test("tipo de evento: ATIVAR → CREATE, DEFINIR_DIAS → UPDATE, DESATIVAR → DELETE", () => {
+  assert.equal(eventoDe("ATIVAR", false), "CREATE");
+  assert.equal(eventoDe("DEFINIR_DIAS", false), "UPDATE");
+  assert.equal(eventoDe("DESATIVAR", true), "DELETE");
+  assert.equal(eventoDe("DEFINIR_DIAS", true), "DELETE");
 });
